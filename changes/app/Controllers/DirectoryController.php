@@ -268,11 +268,28 @@ class DirectoryController {
         $models = !empty($prompt['target_models']) ? json_decode($prompt['target_models'], true) : ['ChatGPT', 'Claude'];
 
         $isBookmarked = false;
+        $userReaction = null;
         if (\App\Core\Auth::check()) {
             $uid = \App\Core\Auth::id();
             $bm = Database::fetch("SELECT id FROM bookmarks WHERE user_id = ? AND content_id = ?", [$uid, (int)$prompt['id']]);
             $isBookmarked = !empty($bm);
+            try {
+                $ur = Database::fetch("SELECT reaction_type FROM reactions WHERE user_id = ? AND content_id = ?", [$uid, (int)$prompt['id']]);
+                if (!empty($ur['reaction_type'])) {
+                    $userReaction = (string)$ur['reaction_type'];
+                }
+            } catch (\Throwable $e) {}
         }
+
+        $reactionBreakdown = Content::getReactionBreakdown(
+            (int)$prompt['id'],
+            (int)($prompt['reaction_count'] ?? 0),
+            (string)($prompt['internal_notes'] ?? '')
+        );
+        $bookmarkCount = Content::getBookmarkCount(
+            (int)$prompt['id'],
+            (int)($prompt['bookmark_count'] ?? 0)
+        );
 
         $galleryImages = [];
         try {
@@ -351,6 +368,10 @@ class DirectoryController {
             'variables' => $variables,
             'models' => $models,
             'isBookmarked' => $isBookmarked,
+            'bookmarkCount' => $bookmarkCount,
+            'reactionCounts' => $reactionBreakdown['counts'],
+            'totalReactions' => $reactionBreakdown['total'],
+            'userReaction' => $userReaction,
             'galleryImages' => $galleryImages,
             'tipWallets' => $tipWallets,
             'authorData' => $authorData,

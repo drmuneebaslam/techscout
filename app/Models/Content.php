@@ -206,6 +206,117 @@ class Content {
         }
     }
 
+    /**
+     * Returns per-reaction breakdown ('like','clap','rocket','insightful','mind_blown')
+     * combining genuine rows from `reactions` + simulated per-type counters in `internal_notes`
+     * + proportional distribution of any legacy aggregate delta in `contents.reaction_count`.
+     */
+    public static function getReactionBreakdown(int $contentId, ?int $storedTotal = null, ?string $internalNotesJson = null): array {
+        $types = ['like', 'clap', 'rocket', 'insightful', 'mind_blown'];
+        $counts = array_fill_keys($types, 0);
+
+        if ($contentId <= 0) {
+            return ['counts' => $counts, 'total' => 0];
+        }
+
+        if ($storedTotal === null || $internalNotesJson === null) {
+            try {
+                $row = Database::fetch("SELECT reaction_count, internal_notes FROM contents WHERE id = ?", [$contentId]);
+                if ($row) {
+                    if ($storedTotal === null) {
+                        $storedTotal = (int)($row['reaction_count'] ?? 0);
+                    }
+                    if ($internalNotesJson === null) {
+                        $internalNotesJson = (string)($row['internal_notes'] ?? '');
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // 1. Real user reactions from relational `reactions` table
+        try {
+            $rows = Database::query(
+                "SELECT reaction_type, COUNT(*) AS cnt FROM reactions WHERE content_id = ? GROUP BY reaction_type",
+                [$contentId]
+            );
+            foreach ($rows as $r) {
+                $rt = (string)($r['reaction_type'] ?? '');
+                if (array_key_exists($rt, $counts)) {
+                    $counts[$rt] += (int)($r['cnt'] ?? 0);
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // 2. Simulated per-type reactions persisted in `contents.internal_notes` JSON
+        if (!empty($internalNotesJson)) {
+            $notes = json_decode($internalNotesJson, true);
+            if (is_array($notes) && !empty($notes['simulated_reactions']) && is_array($notes['simulated_reactions'])) {
+                foreach ($types as $t) {
+                    $simVal = (int)($notes['simulated_reactions'][$t] ?? 0);
+                    if ($simVal > 0) {
+                        $counts[$t] += $simVal;
+                    }
+                }
+            }
+        }
+
+        // 3. Reconcile legacy aggregate reaction_count delta deterministically across the 5 reaction types
+        $sumNow = array_sum($counts);
+        $targetTotal = max($sumNow, max(0, (int)($storedTotal ?? 0)));
+        $delta = $targetTotal - $sumNow;
+        if ($delta > 0) {
+            $weights = [
+                'like' => 0.36,
+                'clap' => 0.24,
+                'rocket' => 0.18,
+                'insightful' => 0.13,
+                'mind_blown' => 0.09,
+            ];
+            $allocated = 0;
+            foreach ($weights as $t => $w) {
+                $share = (int)floor($delta * $w);
+                $counts[$t] += $share;
+                $allocated += $share;
+            }
+            $rem = $delta - $allocated;
+            $idx = 0;
+            while ($rem > 0) {
+                $t = $types[$idx % count($types)];
+                $counts[$t] += 1;
+                $rem--;
+                $idx++;
+            }
+        }
+
+        return [
+            'counts' => $counts,
+            'total' => array_sum($counts),
+        ];
+    }
+
+    /**
+     * Returns effective bookmark/save count combining genuine `bookmarks` rows and `contents.bookmark_count`.
+     */
+    public static function getBookmarkCount(int $contentId, ?int $storedTotal = null): int {
+        if ($contentId <= 0) {
+            return 0;
+        }
+        $realCount = 0;
+        try {
+            $realCount = (int)(Database::fetch("SELECT COUNT(*) AS c FROM bookmarks WHERE content_id = ?", [$contentId])['c'] ?? 0);
+        } catch (\Throwable $e) {}
+
+        if ($storedTotal === null) {
+            try {
+                $storedTotal = (int)(Database::fetch("SELECT bookmark_count FROM contents WHERE id = ?", [$contentId])['bookmark_count'] ?? 0);
+            } catch (\Throwable $e) {
+                $storedTotal = 0;
+            }
+        }
+
+        return max($realCount, max(0, (int)$storedTotal));
+    }
+
     public static function incrementViews(int $id): void {
         // Admin views do NOT count towards analytics
         if (\App\Core\Auth::isAdmin()) {

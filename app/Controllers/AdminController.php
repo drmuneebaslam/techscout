@@ -9065,8 +9065,28 @@ class AdminController {
                     if ($foundContent) $selectedContentId = (int)$foundContent['id'];
                 }
                 if (!$selectedContentId) {
-                    $typeFilterSql = ($selectedType !== 'all' && in_array($selectedType, ['article', 'tool', 'prompt', 'gpt', 'campaign'])) ? " AND content_type = '{$selectedType}'" : "";
-                    $foundContent = Database::fetch("SELECT id FROM contents WHERE (slug = ? OR title LIKE ?){$typeFilterSql} LIMIT 1", [$lookupQuery, "%{$lookupQuery}%"]);
+                    if ($selectedType === 'image_prompt') {
+                        $foundContent = Database::fetch("
+                            SELECT c.id FROM contents c
+                            LEFT JOIN prompts p ON c.id = p.content_id
+                            WHERE c.content_type = 'prompt' AND p.prompt_type = 'image'
+                              AND (c.slug = ? OR c.title LIKE ?)
+                            LIMIT 1
+                        ", [$lookupQuery, "%{$lookupQuery}%"]);
+                    } elseif ($selectedType === 'text_prompt') {
+                        $foundContent = Database::fetch("
+                            SELECT c.id FROM contents c
+                            LEFT JOIN prompts p ON c.id = p.content_id
+                            WHERE c.content_type = 'prompt' AND (p.prompt_type = 'text' OR p.prompt_type IS NULL)
+                              AND (c.slug = ? OR c.title LIKE ?)
+                            LIMIT 1
+                        ", [$lookupQuery, "%{$lookupQuery}%"]);
+                    } else {
+                        $typeFilterSql = ($selectedType !== 'all' && in_array($selectedType, ['article', 'tool', 'ai_tool', 'prompt', 'gpt', 'gpt_listing', 'campaign'], true))
+                            ? " AND content_type = '" . ($selectedType === 'tool' ? 'ai_tool' : ($selectedType === 'gpt' ? 'gpt_listing' : $selectedType)) . "'"
+                            : "";
+                        $foundContent = Database::fetch("SELECT id FROM contents WHERE (slug = ? OR title LIKE ?){$typeFilterSql} LIMIT 1", [$lookupQuery, "%{$lookupQuery}%"]);
+                    }
                     if ($foundContent) {
                         $selectedContentId = (int)$foundContent['id'];
                         $selectedAuthorId = 0;
@@ -9075,14 +9095,18 @@ class AdminController {
             }
         }
 
-        // Fetch recent contents for gallery and quick pick
+        // Fetch recent contents for gallery and quick pick (include prompt copy_count & prompt_type)
         $contents = Database::query("
-            SELECT c.id, c.title, c.slug, c.content_type, c.content_type as type, c.status, c.view_count, c.reaction_count, c.bookmark_count, c.comment_count,
+            SELECT c.id, c.title, c.slug, c.content_type, c.content_type as type, c.status,
+                   c.view_count, c.reaction_count, c.bookmark_count, c.comment_count,
+                   COALESCE(p.copy_count, 0) AS copy_count,
+                   p.prompt_type,
                    a.display_name as author_name, a.id as author_id
             FROM contents c
             LEFT JOIN authors a ON c.author_id = a.id
+            LEFT JOIN prompts p ON c.id = p.content_id
             ORDER BY c.id DESC
-            LIMIT 200
+            LIMIT 250
         ");
 
         // Fetch authors
@@ -9110,15 +9134,30 @@ class AdminController {
         $selectedContent = null;
         $contentComments = [];
         $recentReaders = [];
+        $reactionBreakdown = ['counts' => ['like' => 0, 'clap' => 0, 'rocket' => 0, 'insightful' => 0, 'mind_blown' => 0], 'total' => 0];
         if ($selectedContentId > 0) {
             $selectedContent = Database::fetch("
-                SELECT c.*, a.display_name as author_name, a.slug as author_slug
+                SELECT c.*,
+                       COALESCE(p.copy_count, 0) AS copy_count,
+                       p.prompt_type,
+                       a.display_name as author_name, a.slug as author_slug
                 FROM contents c
                 LEFT JOIN authors a ON c.author_id = a.id
+                LEFT JOIN prompts p ON c.id = p.content_id
                 WHERE c.id = ?
             ", [$selectedContentId]);
 
             if ($selectedContent) {
+                $reactionBreakdown = \App\Models\Content::getReactionBreakdown(
+                    (int)$selectedContent['id'],
+                    (int)($selectedContent['reaction_count'] ?? 0),
+                    (string)($selectedContent['internal_notes'] ?? '')
+                );
+                $selectedContent['effective_bookmarks'] = \App\Models\Content::getBookmarkCount(
+                    (int)$selectedContent['id'],
+                    (int)($selectedContent['bookmark_count'] ?? 0)
+                );
+
                 $contentComments = Database::query("
                     SELECT cm.*, u.username, COALESCE(a.display_name, u.username) AS display_name, COALESCE(a.avatar_url, '') AS avatar_url
                     FROM comments cm
@@ -9154,6 +9193,7 @@ class AdminController {
             'selectedContentId' => $selectedContentId,
             'selectedAuthorId' => $selectedAuthorId,
             'selectedContent' => $selectedContent,
+            'reactionBreakdown' => $reactionBreakdown,
             'contentComments' => $contentComments,
             'recentReaders' => $recentReaders,
             'selectedAuthor' => $selectedAuthor,
@@ -9189,6 +9229,7 @@ class AdminController {
                 // Auxiliary telemetry must never interrupt view counter update
             }
 
+            \App\Models\Content::invalidateCache($contentId);
             Session::flash('success', "⚡ Successfully boosted view counter by +" . number_format($amount) . " reads! (Display counter updated without adding fake member accounts)");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
@@ -9199,7 +9240,58 @@ class AdminController {
             $exact = max(0, (int)$request->post('exact_views', 0));
             Database::execute("UPDATE contents SET view_count = ? WHERE id = ?", [$exact, $contentId]);
             Database::execute("UPDATE authors SET total_views = (SELECT COALESCE(SUM(view_count), 0) FROM contents WHERE author_id = authors.id) WHERE id = (SELECT author_id FROM contents WHERE id = ?)", [$contentId]);
+            \App\Models\Content::invalidateCache($contentId);
             Session::flash('success', "⚡ View counter explicitly set to " . number_format($exact) . " reads!");
+            Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
+            return;
+        }
+
+        // 2B. BOOST OR SET PROMPT COPIES (IMAGE & TEXT PROMPTS)
+        if ($action === 'boost_copies' && $contentId > 0) {
+            $amount = max(1, min(1000000, (int)$request->post('copy_increment', 50)));
+            $contentRow = Database::fetch("SELECT id, slug, title, content_type FROM contents WHERE id = ?", [$contentId]);
+            if (!$contentRow || ($contentRow['content_type'] ?? '') !== 'prompt') {
+                Session::flash('error', 'Selected entity is not a prompt.');
+                Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
+                return;
+            }
+            $promptRow = Database::fetch("SELECT content_id, prompt_type, copy_count FROM prompts WHERE content_id = ?", [$contentId]);
+            if ($promptRow) {
+                Database::execute("UPDATE prompts SET copy_count = COALESCE(copy_count, 0) + ? WHERE content_id = ?", [$amount, $contentId]);
+            } else {
+                Database::execute(
+                    "INSERT INTO prompts (content_id, slug, prompt_type, prompt_template, copy_count) VALUES (?, ?, 'text', '', ?)",
+                    [$contentId, (string)($contentRow['slug'] ?? ''), $amount]
+                );
+            }
+            \App\Models\Content::invalidateCache($contentId, $contentRow['slug'] ?? null);
+            \App\Models\AuditLog::log('admin.simulate_prompt_copies', 'prompts', $contentId, ['action' => 'boost', 'increment' => $amount]);
+            $kindLabel = (($promptRow['prompt_type'] ?? 'text') === 'image') ? 'Image Prompt' : 'Text Prompt';
+            Session::flash('success', "📋 Added +" . number_format($amount) . " copies to {$kindLabel} \"" . mb_strimwidth((string)$contentRow['title'], 0, 50, '...') . "\"!");
+            Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
+            return;
+        }
+
+        if ($action === 'set_copies' && $contentId > 0) {
+            $exact = max(0, min(10000000, (int)$request->post('exact_copies', 0)));
+            $contentRow = Database::fetch("SELECT id, slug, title, content_type FROM contents WHERE id = ?", [$contentId]);
+            if (!$contentRow || ($contentRow['content_type'] ?? '') !== 'prompt') {
+                Session::flash('error', 'Selected entity is not a prompt.');
+                Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
+                return;
+            }
+            $promptRow = Database::fetch("SELECT content_id, prompt_type FROM prompts WHERE content_id = ?", [$contentId]);
+            if ($promptRow) {
+                Database::execute("UPDATE prompts SET copy_count = ? WHERE content_id = ?", [$exact, $contentId]);
+            } else {
+                Database::execute(
+                    "INSERT INTO prompts (content_id, slug, prompt_type, prompt_template, copy_count) VALUES (?, ?, 'text', '', ?)",
+                    [$contentId, (string)($contentRow['slug'] ?? ''), $exact]
+                );
+            }
+            \App\Models\Content::invalidateCache($contentId, $contentRow['slug'] ?? null);
+            \App\Models\AuditLog::log('admin.simulate_prompt_copies', 'prompts', $contentId, ['action' => 'set_exact', 'exact' => $exact]);
+            Session::flash('success', "📋 Prompt copy count explicitly set to " . number_format($exact) . " copies!");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
         }
@@ -9250,24 +9342,92 @@ class AdminController {
 
             Database::execute("UPDATE contents SET view_count = view_count + ? WHERE id = ?", [$readCount, $contentId]);
             Database::execute("UPDATE authors SET total_views = total_views + ? WHERE id = (SELECT author_id FROM contents WHERE id = ?)", [$readCount, $contentId]);
+            \App\Models\Content::invalidateCache($contentId);
 
             Session::flash('success', "📊 Injected +" . number_format($readCount) . " read session views with realistic traffic origins! (Anonymous telemetry without binding real members)");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
         }
 
-        // 4. BOOST OR SET REACTIONS
+        // 4. BOOST OR SET REACTIONS (WITH PER-REACTION TYPE SUPPORT)
         if ($action === 'boost_reactions' && $contentId > 0) {
-            $amount = max(1, (int)$request->post('reaction_increment', 25));
-            Database::execute("UPDATE contents SET reaction_count = reaction_count + ? WHERE id = ?", [$amount, $contentId]);
-            Session::flash('success', "❤️ Added +" . number_format($amount) . " community reactions & claps!");
+            $amount = max(1, min(100000, (int)$request->post('reaction_increment', 25)));
+            $reactionType = (string)$request->post('reaction_type', 'mixed');
+            $validTypes = ['like', 'clap', 'rocket', 'insightful', 'mind_blown'];
+
+            $row = Database::fetch("SELECT slug, reaction_count, internal_notes FROM contents WHERE id = ?", [$contentId]);
+            $notes = !empty($row['internal_notes']) ? (json_decode((string)$row['internal_notes'], true) ?: []) : [];
+            if (!is_array($notes)) $notes = [];
+            $simMap = (isset($notes['simulated_reactions']) && is_array($notes['simulated_reactions']))
+                ? $notes['simulated_reactions']
+                : [];
+            foreach ($validTypes as $vt) {
+                $simMap[$vt] = max(0, (int)($simMap[$vt] ?? 0));
+            }
+
+            if (in_array($reactionType, $validTypes, true)) {
+                $simMap[$reactionType] += $amount;
+                $typeLabel = ucfirst(str_replace('_', ' ', $reactionType));
+            } else {
+                // Natural mixed distribution across all 5 reactions
+                $weights = ['like' => 0.36, 'clap' => 0.24, 'rocket' => 0.18, 'insightful' => 0.13, 'mind_blown' => 0.09];
+                $alloc = 0;
+                foreach ($weights as $vt => $w) {
+                    $part = (int)floor($amount * $w);
+                    $simMap[$vt] += $part;
+                    $alloc += $part;
+                }
+                $rem = $amount - $alloc;
+                $i = 0;
+                while ($rem > 0) {
+                    $simMap[$validTypes[$i % count($validTypes)]] += 1;
+                    $rem--;
+                    $i++;
+                }
+                $typeLabel = 'Mixed (All 5 Types)';
+            }
+
+            $notes['simulated_reactions'] = $simMap;
+            $encodedNotes = json_encode($notes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+
+            Database::execute("UPDATE contents SET reaction_count = reaction_count + ?, internal_notes = ? WHERE id = ?", [$amount, $encodedNotes, $contentId]);
+            \App\Models\Content::invalidateCache($contentId, $row['slug'] ?? null);
+            Session::flash('success', "❤️ Added +" . number_format($amount) . " reactions ({$typeLabel})!");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
         }
 
         if ($action === 'set_reactions' && $contentId > 0) {
             $exact = max(0, (int)$request->post('exact_reactions', 0));
-            Database::execute("UPDATE contents SET reaction_count = ? WHERE id = ?", [$exact, $contentId]);
+            $row = Database::fetch("SELECT slug, internal_notes FROM contents WHERE id = ?", [$contentId]);
+            $realSum = (int)(Database::fetch("SELECT COUNT(*) AS c FROM reactions WHERE content_id = ?", [$contentId])['c'] ?? 0);
+            $simTarget = max(0, $exact - $realSum);
+
+            $notes = !empty($row['internal_notes']) ? (json_decode((string)$row['internal_notes'], true) ?: []) : [];
+            if (!is_array($notes)) $notes = [];
+            $validTypes = ['like', 'clap', 'rocket', 'insightful', 'mind_blown'];
+            $simMap = array_fill_keys($validTypes, 0);
+            if ($simTarget > 0) {
+                $weights = ['like' => 0.36, 'clap' => 0.24, 'rocket' => 0.18, 'insightful' => 0.13, 'mind_blown' => 0.09];
+                $alloc = 0;
+                foreach ($weights as $vt => $w) {
+                    $part = (int)floor($simTarget * $w);
+                    $simMap[$vt] = $part;
+                    $alloc += $part;
+                }
+                $rem = $simTarget - $alloc;
+                $i = 0;
+                while ($rem > 0) {
+                    $simMap[$validTypes[$i % count($validTypes)]] += 1;
+                    $rem--;
+                    $i++;
+                }
+            }
+            $notes['simulated_reactions'] = $simMap;
+            $encodedNotes = json_encode($notes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+
+            Database::execute("UPDATE contents SET reaction_count = ?, internal_notes = ? WHERE id = ?", [$exact, $encodedNotes, $contentId]);
+            \App\Models\Content::invalidateCache($contentId, $row['slug'] ?? null);
             Session::flash('success', "❤️ Reaction counter explicitly set to " . number_format($exact) . "!");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
@@ -9277,7 +9437,8 @@ class AdminController {
         if ($action === 'boost_bookmarks' && $contentId > 0) {
             $amount = max(1, (int)$request->post('bookmark_increment', 10));
             Database::execute("UPDATE contents SET bookmark_count = bookmark_count + ? WHERE id = ?", [$amount, $contentId]);
-            Session::flash('success', "🔖 Added +" . number_format($amount) . " engineer bookmarks!");
+            \App\Models\Content::invalidateCache($contentId);
+            Session::flash('success', "🔖 Added +" . number_format($amount) . " saved bookmarks!");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
         }
@@ -9285,6 +9446,7 @@ class AdminController {
         if ($action === 'set_bookmarks' && $contentId > 0) {
             $exact = max(0, (int)$request->post('exact_bookmarks', 0));
             Database::execute("UPDATE contents SET bookmark_count = ? WHERE id = ?", [$exact, $contentId]);
+            \App\Models\Content::invalidateCache($contentId);
             Session::flash('success', "🔖 Bookmarks counter explicitly set to " . number_format($exact) . "!");
             Response::redirect('/admin/engagement-studio?content_id=' . $contentId);
             return;
@@ -9395,7 +9557,44 @@ class AdminController {
             $multiplier = max(10, (int)$request->post('bulk_views', 150));
             Database::execute("UPDATE contents SET view_count = view_count + ?, reaction_count = reaction_count + ? WHERE status = 'published'", [$multiplier, max(1, (int)($multiplier / 12))]);
             Database::execute("UPDATE authors a SET total_views = (SELECT COALESCE(SUM(view_count), 0) FROM contents WHERE author_id = a.id)");
+            \App\Models\Content::invalidateCache();
             Session::flash('success', "🚀 Platform-wide Organic Boost applied! (+" . number_format($multiplier) . " views per published item)");
+            Response::redirect('/admin/engagement-studio');
+            return;
+        }
+
+        // 10. BULK PROMPT COPIES BOOST (IMAGE / TEXT / ALL PROMPTS)
+        if ($action === 'bulk_prompt_copies_boost') {
+            $copiesAdd = max(1, min(100000, (int)$request->post('bulk_copies', 50)));
+            $scope = (string)$request->post('prompt_scope', 'all');
+            if ($scope === 'image') {
+                Database::execute("
+                    UPDATE prompts p
+                    INNER JOIN contents c ON c.id = p.content_id
+                    SET p.copy_count = COALESCE(p.copy_count, 0) + ?
+                    WHERE c.content_type = 'prompt' AND c.status = 'published' AND p.prompt_type = 'image'
+                ", [$copiesAdd]);
+                $scopeLabel = 'all published Image Prompts';
+            } elseif ($scope === 'text') {
+                Database::execute("
+                    UPDATE prompts p
+                    INNER JOIN contents c ON c.id = p.content_id
+                    SET p.copy_count = COALESCE(p.copy_count, 0) + ?
+                    WHERE c.content_type = 'prompt' AND c.status = 'published' AND (p.prompt_type = 'text' OR p.prompt_type IS NULL)
+                ", [$copiesAdd]);
+                $scopeLabel = 'all published Text Prompts';
+            } else {
+                Database::execute("
+                    UPDATE prompts p
+                    INNER JOIN contents c ON c.id = p.content_id
+                    SET p.copy_count = COALESCE(p.copy_count, 0) + ?
+                    WHERE c.content_type = 'prompt' AND c.status = 'published'
+                ", [$copiesAdd]);
+                $scopeLabel = 'all published Image & Text Prompts';
+            }
+            \App\Models\Content::invalidateCache();
+            \App\Models\AuditLog::log('admin.bulk_prompt_copies', 'prompts', null, ['scope' => $scope, 'increment' => $copiesAdd]);
+            Session::flash('success', "📋 Boosted copies by +" . number_format($copiesAdd) . " across {$scopeLabel}!");
             Response::redirect('/admin/engagement-studio');
             return;
         }

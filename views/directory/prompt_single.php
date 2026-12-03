@@ -165,7 +165,9 @@ try {
         <?php if (!empty($prompt['updated_at']) && strtotime($prompt['updated_at']) > strtotime($prompt['created_at'] ?? 'now') + 60): ?>
           <span style="color: #38bdf8;">&bull; Updated <?= \App\Core\DateHelper::render($prompt['updated_at'], 'M j, Y • g:i A', 'datetime') ?></span>
         <?php endif; ?>
-        <span>&bull; <i data-lucide="copy" style="width: 12px; height: 12px; display: inline;"></i> <?= number_format((int)($prompt['copy_count'] ?? 0)) ?> copies</span>
+        <span>&bull; <i data-lucide="copy" style="width: 12px; height: 12px; display: inline;"></i> <strong id="prompt-header-copy-count"><?= number_format((int)($prompt['copy_count'] ?? 0)) ?></strong> copies</span>
+        <span>&bull; ❤️ <strong id="prompt-header-reaction-count"><?= number_format((int)($totalReactions ?? $prompt['reaction_count'] ?? 0)) ?></strong> reactions</span>
+        <span>&bull; 🔖 <strong id="prompt-header-save-count" class="js-prompt-save-count"><?= number_format((int)($bookmarkCount ?? $prompt['bookmark_count'] ?? 0)) ?></strong> saves</span>
         <?php if (!empty($prompt['quality_score'])): ?>
           <span style="color: #10b981; font-weight: 700;">&bull; <?= number_format((float)$prompt['quality_score'], 1) ?>% Quality Benchmark</span>
         <?php endif; ?>
@@ -455,8 +457,10 @@ try {
       </div>
 
       <div style="display: flex; gap: 0.4rem; align-items: center;">
-        <button type="button" onclick="toggleBookmark(<?= (int)$prompt['id'] ?>)" id="content-bookmark-btn" class="ts-btn <?= !empty($isBookmarked) ? 'ts-btn-primary' : 'ts-btn-outline' ?> ts-btn-sm" style="<?= !empty($isBookmarked) ? 'background:#ec4899; border-color:#ec4899;' : 'color:#ec4899; border-color:rgba(236,72,153,0.3);' ?>">
-          <span><?= !empty($isBookmarked) ? '🔖 Saved' : '🔖 Save' ?></span>
+        <button type="button" onclick="togglePromptSave(<?= (int)$prompt['id'] ?>)" id="prompt-top-save-btn" class="ts-prompt-save-top-btn <?= !empty($isBookmarked) ? 'is-saved' : '' ?>">
+          <span>🔖</span>
+          <span class="js-save-btn-label"><?= !empty($isBookmarked) ? 'Saved' : 'Save' ?></span>
+          <span class="ts-save-count-pill js-prompt-save-count"><?= number_format((int)($bookmarkCount ?? $prompt['bookmark_count'] ?? 0)) ?></span>
         </button>
         <button type="button" onclick="switchPromptPane('tipjar');" class="ts-btn ts-btn-outline ts-btn-sm" style="color: #f59e0b; border-color: rgba(245,158,11,0.3);" title="Send a crypto tip to the creator">
           <span>🪙 Tip Creator</span>
@@ -1091,6 +1095,490 @@ try {
       </form>
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- COMMUNITY REACTION BAR, PER-REACTION BREAKDOWN & SAVES HUB (DUAL THEME) -->
+    <!-- ========================================================================= -->
+    <?php
+      $rCounts = is_array($reactionCounts ?? null) ? $reactionCounts : ['like' => 0, 'clap' => 0, 'rocket' => 0, 'insightful' => 0, 'mind_blown' => 0];
+      $rTotal = (int)($totalReactions ?? array_sum($rCounts));
+      $bTotal = (int)($bookmarkCount ?? $prompt['bookmark_count'] ?? 0);
+      $cTotal = (int)($prompt['copy_count'] ?? 0);
+      $activeUserReact = (string)($userReaction ?? '');
+      $reactionMeta = [
+          'like'       => ['emoji' => '❤️', 'label' => 'Like'],
+          'clap'       => ['emoji' => '👏', 'label' => 'Clap'],
+          'rocket'     => ['emoji' => '🚀', 'label' => 'Rocket'],
+          'insightful' => ['emoji' => '💡', 'label' => 'Insightful'],
+          'mind_blown' => ['emoji' => '🤯', 'label' => 'Mind Blown'],
+      ];
+    ?>
+    <style>
+      .ts-prompt-save-top-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.34rem 0.72rem;
+        border-radius: 8px;
+        border: 1px solid rgba(236, 72, 153, 0.38);
+        background: rgba(236, 72, 153, 0.08);
+        color: #f472b6;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .ts-prompt-save-top-btn:hover {
+        border-color: #ec4899;
+        background: rgba(236, 72, 153, 0.16);
+      }
+      .ts-prompt-save-top-btn.is-saved {
+        background: linear-gradient(135deg, #db2777, #ec4899);
+        border-color: #ec4899;
+        color: #ffffff;
+      }
+      .ts-save-count-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        padding: 0.06rem 0.42rem;
+        border-radius: 9999px;
+        font-family: var(--ts-font-mono);
+        font-size: 0.7rem;
+        font-weight: 800;
+        background: rgba(255, 255, 255, 0.14);
+        color: inherit;
+      }
+
+      .ts-prompt-engage-bar {
+        margin-bottom: 2.25rem;
+        border-radius: 18px;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.9), rgba(9, 14, 26, 0.95));
+        box-shadow: 0 14px 36px rgba(2, 6, 23, 0.35);
+        padding: 1.35rem 1.45rem;
+      }
+      .ts-engage-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.85rem;
+        margin-bottom: 1.05rem;
+        padding-bottom: 0.9rem;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      }
+      .ts-engage-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+      }
+      .ts-engage-icon-badge {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, rgba(236, 72, 153, 0.2), rgba(99, 102, 241, 0.22));
+        border: 1px solid rgba(236, 72, 153, 0.32);
+        font-size: 1rem;
+        flex-shrink: 0;
+      }
+      .ts-engage-heading {
+        margin: 0;
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.02rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.2;
+      }
+      .ts-engage-sub {
+        font-size: 0.76rem;
+        color: #94a3b8;
+        margin-top: 0.14rem;
+      }
+      .ts-engage-summary-strip {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+      }
+      .ts-engage-stat-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.32rem;
+        padding: 0.32rem 0.7rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        background: rgba(148, 163, 184, 0.1);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        color: #e2e8f0;
+      }
+      .ts-engage-stat-pill strong {
+        font-family: var(--ts-font-mono);
+        font-weight: 800;
+      }
+      .ts-engage-stat-pill--reactions strong { color: #f472b6; }
+      .ts-engage-stat-pill--saves strong { color: #c084fc; }
+      .ts-engage-stat-pill--copies strong { color: #34d399; }
+
+      .ts-react-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.6rem;
+        margin-bottom: 1rem;
+      }
+      .ts-react-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.45rem;
+        padding: 0.62rem 0.78rem;
+        border-radius: 12px;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: rgba(15, 23, 42, 0.65);
+        color: #e2e8f0;
+        cursor: pointer;
+        transition: transform 0.18s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+        text-align: left;
+      }
+      .ts-react-btn:hover {
+        transform: translateY(-2px);
+        border-color: rgba(99, 102, 241, 0.55);
+        background: rgba(30, 41, 59, 0.85);
+      }
+      .ts-react-btn.is-active {
+        border-color: #ec4899;
+        background: linear-gradient(135deg, rgba(236, 72, 153, 0.22), rgba(99, 102, 241, 0.18));
+        box-shadow: 0 6px 20px rgba(236, 72, 153, 0.22);
+        color: #ffffff;
+      }
+      .ts-react-btn.is-popping {
+        transform: scale(1.06);
+      }
+      .ts-react-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        min-width: 0;
+      }
+      .ts-react-emoji {
+        font-size: 1.15rem;
+        line-height: 1;
+        flex-shrink: 0;
+      }
+      .ts-react-label {
+        font-size: 0.8rem;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ts-react-count-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 26px;
+        padding: 0.14rem 0.45rem;
+        border-radius: 9999px;
+        font-family: var(--ts-font-mono);
+        font-size: 0.74rem;
+        font-weight: 800;
+        background: rgba(148, 163, 184, 0.15);
+        color: #f8fafc;
+        flex-shrink: 0;
+      }
+      .ts-react-btn.is-active .ts-react-count-pill {
+        background: #ec4899;
+        color: #ffffff;
+      }
+
+      .ts-engage-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+      }
+      .ts-engage-breakdown-note {
+        font-size: 0.76rem;
+        color: #94a3b8;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+      }
+      .ts-engage-footer-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+      }
+      .ts-save-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.48rem 0.95rem;
+        border-radius: 10px;
+        border: 1px solid rgba(168, 85, 247, 0.42);
+        background: rgba(168, 85, 247, 0.12);
+        color: #d8b4fe;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .ts-save-pill-btn:hover {
+        border-color: #a855f7;
+        background: rgba(168, 85, 247, 0.22);
+      }
+      .ts-save-pill-btn.is-saved {
+        background: linear-gradient(135deg, #7c3aed, #ec4899);
+        border-color: transparent;
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(168, 85, 247, 0.3);
+      }
+      .ts-share-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.48rem 0.9rem;
+        border-radius: 10px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        background: rgba(56, 189, 248, 0.08);
+        color: #38bdf8;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .ts-share-pill-btn:hover {
+        border-color: #38bdf8;
+        background: rgba(56, 189, 248, 0.18);
+      }
+
+      /* Light Mode Adaptation */
+      html[data-theme="light"] .ts-prompt-save-top-btn,
+      html.theme-light .ts-prompt-save-top-btn,
+      body[data-theme="light"] .ts-prompt-save-top-btn,
+      body.theme-light .ts-prompt-save-top-btn {
+        background: #fdf2f8 !important;
+        border-color: rgba(219, 39, 119, 0.32) !important;
+        color: #be185d !important;
+      }
+      html[data-theme="light"] .ts-prompt-save-top-btn.is-saved,
+      html.theme-light .ts-prompt-save-top-btn.is-saved,
+      body[data-theme="light"] .ts-prompt-save-top-btn.is-saved,
+      body.theme-light .ts-prompt-save-top-btn.is-saved {
+        background: linear-gradient(135deg, #db2777, #ec4899) !important;
+        color: #ffffff !important;
+      }
+      html[data-theme="light"] .ts-prompt-engage-bar,
+      html.theme-light .ts-prompt-engage-bar,
+      body[data-theme="light"] .ts-prompt-engage-bar,
+      body.theme-light .ts-prompt-engage-bar {
+        background: #ffffff !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06) !important;
+      }
+      html[data-theme="light"] .ts-engage-header,
+      html.theme-light .ts-engage-header,
+      body[data-theme="light"] .ts-engage-header,
+      body.theme-light .ts-engage-header,
+      html[data-theme="light"] .ts-engage-footer,
+      html.theme-light .ts-engage-footer,
+      body[data-theme="light"] .ts-engage-footer,
+      body.theme-light .ts-engage-footer {
+        border-color: rgba(15, 23, 42, 0.09) !important;
+      }
+      html[data-theme="light"] .ts-engage-heading,
+      html.theme-light .ts-engage-heading,
+      body[data-theme="light"] .ts-engage-heading,
+      body.theme-light .ts-engage-heading {
+        color: #0f172a !important;
+      }
+      html[data-theme="light"] .ts-engage-sub,
+      html.theme-light .ts-engage-sub,
+      body[data-theme="light"] .ts-engage-sub,
+      body.theme-light .ts-engage-sub,
+      html[data-theme="light"] .ts-engage-breakdown-note,
+      html.theme-light .ts-engage-breakdown-note,
+      body[data-theme="light"] .ts-engage-breakdown-note,
+      body.theme-light .ts-engage-breakdown-note {
+        color: #475569 !important;
+      }
+      html[data-theme="light"] .ts-engage-stat-pill,
+      html.theme-light .ts-engage-stat-pill,
+      body[data-theme="light"] .ts-engage-stat-pill,
+      body.theme-light .ts-engage-stat-pill {
+        background: #f8fafc !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        color: #334155 !important;
+      }
+      html[data-theme="light"] .ts-engage-stat-pill--reactions strong,
+      html.theme-light .ts-engage-stat-pill--reactions strong,
+      body[data-theme="light"] .ts-engage-stat-pill--reactions strong,
+      body.theme-light .ts-engage-stat-pill--reactions strong {
+        color: #be185d !important;
+      }
+      html[data-theme="light"] .ts-engage-stat-pill--saves strong,
+      html.theme-light .ts-engage-stat-pill--saves strong,
+      body[data-theme="light"] .ts-engage-stat-pill--saves strong,
+      body.theme-light .ts-engage-stat-pill--saves strong {
+        color: #7c3aed !important;
+      }
+      html[data-theme="light"] .ts-engage-stat-pill--copies strong,
+      html.theme-light .ts-engage-stat-pill--copies strong,
+      body[data-theme="light"] .ts-engage-stat-pill--copies strong,
+      body.theme-light .ts-engage-stat-pill--copies strong {
+        color: #047857 !important;
+      }
+      html[data-theme="light"] .ts-react-btn,
+      html.theme-light .ts-react-btn,
+      body[data-theme="light"] .ts-react-btn,
+      body.theme-light .ts-react-btn {
+        background: #f8fafc !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        color: #0f172a !important;
+      }
+      html[data-theme="light"] .ts-react-btn:hover,
+      html.theme-light .ts-react-btn:hover,
+      body[data-theme="light"] .ts-react-btn:hover,
+      body.theme-light .ts-react-btn:hover {
+        background: #eef2ff !important;
+        border-color: rgba(79, 70, 229, 0.42) !important;
+      }
+      html[data-theme="light"] .ts-react-btn.is-active,
+      html.theme-light .ts-react-btn.is-active,
+      body[data-theme="light"] .ts-react-btn.is-active,
+      body.theme-light .ts-react-btn.is-active {
+        background: linear-gradient(135deg, #fdf2f8, #eef2ff) !important;
+        border-color: #db2777 !important;
+        color: #9d174d !important;
+      }
+      html[data-theme="light"] .ts-react-count-pill,
+      html.theme-light .ts-react-count-pill,
+      body[data-theme="light"] .ts-react-count-pill,
+      body.theme-light .ts-react-count-pill {
+        background: #e2e8f0 !important;
+        color: #0f172a !important;
+      }
+      html[data-theme="light"] .ts-react-btn.is-active .ts-react-count-pill,
+      html.theme-light .ts-react-btn.is-active .ts-react-count-pill,
+      body[data-theme="light"] .ts-react-btn.is-active .ts-react-count-pill,
+      body.theme-light .ts-react-btn.is-active .ts-react-count-pill {
+        background: #db2777 !important;
+        color: #ffffff !important;
+      }
+      html[data-theme="light"] .ts-save-pill-btn,
+      html.theme-light .ts-save-pill-btn,
+      body[data-theme="light"] .ts-save-pill-btn,
+      body.theme-light .ts-save-pill-btn {
+        background: #f5f3ff !important;
+        border-color: rgba(124, 58, 237, 0.3) !important;
+        color: #6d28d9 !important;
+      }
+      html[data-theme="light"] .ts-save-pill-btn.is-saved,
+      html.theme-light .ts-save-pill-btn.is-saved,
+      body[data-theme="light"] .ts-save-pill-btn.is-saved,
+      body.theme-light .ts-save-pill-btn.is-saved {
+        background: linear-gradient(135deg, #7c3aed, #db2777) !important;
+        color: #ffffff !important;
+      }
+      html[data-theme="light"] .ts-share-pill-btn,
+      html.theme-light .ts-share-pill-btn,
+      body[data-theme="light"] .ts-share-pill-btn,
+      body.theme-light .ts-share-pill-btn {
+        background: #f0f9ff !important;
+        border-color: rgba(2, 132, 199, 0.3) !important;
+        color: #0369a1 !important;
+      }
+      @media (max-width: 820px) {
+        .ts-react-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      }
+      @media (max-width: 520px) {
+        .ts-react-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+    </style>
+
+    <section class="ts-prompt-engage-bar" id="prompt-engagement-bar" aria-label="Prompt reactions and saves">
+      <div class="ts-engage-header">
+        <div class="ts-engage-title-wrap">
+          <span class="ts-engage-icon-badge" aria-hidden="true">✨</span>
+          <div>
+            <h3 class="ts-engage-heading">Community Reactions &amp; Saves</h3>
+            <div class="ts-engage-sub">Tap a reaction to vote or bookmark this prompt to your private library</div>
+          </div>
+        </div>
+
+        <div class="ts-engage-summary-strip">
+          <span class="ts-engage-stat-pill ts-engage-stat-pill--reactions">
+            <span>❤️</span>
+            <strong id="bar-total-reactions"><?= number_format($rTotal) ?></strong>
+            <span>Reactions</span>
+          </span>
+          <span class="ts-engage-stat-pill ts-engage-stat-pill--saves">
+            <span>🔖</span>
+            <strong class="js-prompt-save-count"><?= number_format($bTotal) ?></strong>
+            <span>Saves</span>
+          </span>
+          <span class="ts-engage-stat-pill ts-engage-stat-pill--copies">
+            <span>📋</span>
+            <strong id="bar-total-copies"><?= number_format($cTotal) ?></strong>
+            <span>Copies</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- 5 Interactive Reactions with Exact Per-Reaction Counts -->
+      <div class="ts-react-grid" role="group" aria-label="React to this prompt">
+        <?php foreach ($reactionMeta as $rKey => $rInfo): ?>
+          <?php $cntVal = (int)($rCounts[$rKey] ?? 0); ?>
+          <button type="button"
+                  class="ts-react-btn <?= ($activeUserReact === $rKey) ? 'is-active' : '' ?>"
+                  data-reaction="<?= htmlspecialchars($rKey) ?>"
+                  onclick="togglePromptReaction(<?= (int)$prompt['id'] ?>, '<?= htmlspecialchars($rKey) ?>', this)"
+                  aria-pressed="<?= ($activeUserReact === $rKey) ? 'true' : 'false' ?>">
+            <span class="ts-react-left">
+              <span class="ts-react-emoji"><?= $rInfo['emoji'] ?></span>
+              <span class="ts-react-label"><?= htmlspecialchars($rInfo['label']) ?></span>
+            </span>
+            <span class="ts-react-count-pill" id="react-count-<?= htmlspecialchars($rKey) ?>"><?= number_format($cntVal) ?></span>
+          </button>
+        <?php endforeach; ?>
+      </div>
+
+      <div class="ts-engage-footer">
+        <div class="ts-engage-breakdown-note" id="prompt-reaction-status-note">
+          <?php if ($activeUserReact !== '' && isset($reactionMeta[$activeUserReact])): ?>
+            <span>You reacted with <strong><?= $reactionMeta[$activeUserReact]['emoji'] . ' ' . htmlspecialchars($reactionMeta[$activeUserReact]['label']) ?></strong> &bull; click again to undo or switch.</span>
+          <?php else: ?>
+            <span>Each reaction shows its exact live count &bull; <?= \App\Core\Auth::check() ? 'click any badge to react' : 'sign in to add your reaction' ?>.</span>
+          <?php endif; ?>
+        </div>
+
+        <div class="ts-engage-footer-actions">
+          <button type="button"
+                  id="prompt-bar-save-btn"
+                  class="ts-save-pill-btn <?= !empty($isBookmarked) ? 'is-saved' : '' ?>"
+                  onclick="togglePromptSave(<?= (int)$prompt['id'] ?>)">
+            <span>🔖</span>
+            <span class="js-save-bar-label"><?= !empty($isBookmarked) ? 'Saved in Library' : 'Save Prompt' ?></span>
+            <span class="ts-save-count-pill js-prompt-save-count"><?= number_format($bTotal) ?></span>
+          </button>
+
+          <button type="button" class="ts-share-pill-btn" onclick="shareCurrentPromptLink()">
+            <i data-lucide="share-2" style="width: 14px; height: 14px;"></i>
+            <span>Share</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- Verified Model Response Sample (If available) -->
     <?php if (!empty($prompt['sample_output'])): ?>
       <div class="ts-card" style="margin-bottom: 2rem; border-radius: 14px; background: var(--ts-bg-surface); border: 1px solid var(--ts-border-main); padding: 1.25rem 1.5rem;">
@@ -1708,10 +2196,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (window.lucide) lucide.createIcons();
             }, 4000);
 
-            // 5. Send background telemetry & GA4 custom event
+            // 5. Send background telemetry, update visible copy counters live, & log GA4 event
             if (promptId && !tsCopyTelemetrySent) {
                 tsCopyTelemetrySent = true;
-                fetch('<?= url('/api/v1/prompts/') ?>' + promptId + '/copy', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+                // Optimistically bump displayed copy counters immediately
+                ['prompt-header-copy-count', 'bar-total-copies'].forEach(elId => {
+                    const el = document.getElementById(elId);
+                    if (el) {
+                        const cur = parseInt((el.textContent || '0').replace(/[^0-9]/g, ''), 10) || 0;
+                        el.textContent = (cur + 1).toLocaleString();
+                    }
+                });
+                fetch('<?= url('/api/v1/prompts/') ?>' + promptId + '/copy', { method: 'POST', credentials: 'same-origin' })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data && data.success && typeof data.copy_count === 'number') {
+                            ['prompt-header-copy-count', 'bar-total-copies'].forEach(elId => {
+                                const el = document.getElementById(elId);
+                                if (el) el.textContent = data.copy_count.toLocaleString();
+                            });
+                        }
+                    })
+                    .catch(() => {});
                 if (typeof window.tsTrackEvent === 'function') {
                     window.tsTrackEvent('prompt_copy', {
                         prompt_id: promptId,
@@ -1787,6 +2293,168 @@ if (typeof window.switchMainGalleryImg !== 'function') {
         if (activeThumb) activeThumb.style.borderColor = 'var(--ts-primary)';
     };
 }
+
+// Live Per-Reaction Toggle Engine (Single Prompt Page)
+const TS_REACTION_LABELS = {
+    like: '❤️ Like',
+    clap: '👏 Clap',
+    rocket: '🚀 Rocket',
+    insightful: '💡 Insightful',
+    mind_blown: '🤯 Mind Blown'
+};
+
+window.togglePromptReaction = async function(contentId, reactionType, btnEl) {
+    if (btnEl) {
+        btnEl.classList.add('is-popping');
+        setTimeout(() => btnEl.classList.remove('is-popping'), 220);
+    }
+    try {
+        const res = await fetch('<?= url('/api/v1/content/') ?>' + contentId + '/react', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ reaction_type: reactionType })
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+            if (typeof showToast === 'function') {
+                showToast('Please sign in to react to this prompt.', 'warning');
+            } else {
+                alert('Please sign in to react to this prompt.');
+            }
+            return;
+        }
+        if (!res.ok || !data.success) {
+            if (typeof showToast === 'function') {
+                showToast(data.error || 'Could not update reaction.', 'error');
+            }
+            return;
+        }
+
+        const active = data.active_reaction || null;
+        document.querySelectorAll('#prompt-engagement-bar .ts-react-btn').forEach(b => {
+            const rType = b.getAttribute('data-reaction');
+            const isAct = (active && rType === active);
+            b.classList.toggle('is-active', Boolean(isAct));
+            b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+
+        if (data.counts && typeof data.counts === 'object') {
+            Object.keys(data.counts).forEach(k => {
+                const countEl = document.getElementById('react-count-' + k);
+                if (countEl) {
+                    countEl.textContent = (parseInt(data.counts[k], 10) || 0).toLocaleString();
+                }
+            });
+        }
+
+        if (typeof data.total_reactions === 'number') {
+            ['prompt-header-reaction-count', 'bar-total-reactions'].forEach(elId => {
+                const el = document.getElementById(elId);
+                if (el) el.textContent = data.total_reactions.toLocaleString();
+            });
+        }
+
+        const noteEl = document.getElementById('prompt-reaction-status-note');
+        if (noteEl) {
+            if (active && TS_REACTION_LABELS[active]) {
+                noteEl.innerHTML = '<span>You reacted with <strong>' + TS_REACTION_LABELS[active] + '</strong> &bull; click again to undo or switch.</span>';
+            } else {
+                noteEl.innerHTML = '<span>Reaction removed &bull; click any reaction badge to vote again.</span>';
+            }
+        }
+
+        if (typeof showToast === 'function') {
+            if (data.action === 'removed') {
+                showToast('Reaction removed.', 'info');
+            } else if (active && TS_REACTION_LABELS[active]) {
+                showToast('Reacted with ' + TS_REACTION_LABELS[active] + '!', 'success');
+            }
+        }
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast('Network error while recording reaction.', 'error');
+        }
+    }
+};
+
+// Live Synchronized Save / Bookmark Counter Engine (Header + Top Bar + Engagement Bar)
+window.togglePromptSave = async function(contentId) {
+    try {
+        const fd = new FormData();
+        fd.append('content_id', contentId);
+        const res = await fetch('<?= url('/api/v1/bookmark') ?>', {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            credentials: 'same-origin',
+            body: fd
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 || !data.success) {
+            if (typeof showToast === 'function') {
+                showToast(data.error || 'Please sign in to save prompts.', 'warning');
+            } else {
+                alert(data.error || 'Please sign in to save prompts.');
+            }
+            return;
+        }
+
+        const isSaved = Boolean(data.is_bookmarked);
+        const totalSaves = typeof data.total_bookmarks === 'number' ? data.total_bookmarks : null;
+
+        const topBtn = document.getElementById('prompt-top-save-btn');
+        if (topBtn) {
+            topBtn.classList.toggle('is-saved', isSaved);
+            const lbl = topBtn.querySelector('.js-save-btn-label');
+            if (lbl) lbl.textContent = isSaved ? 'Saved' : 'Save';
+        }
+
+        const barBtn = document.getElementById('prompt-bar-save-btn');
+        if (barBtn) {
+            barBtn.classList.toggle('is-saved', isSaved);
+            const lbl = barBtn.querySelector('.js-save-bar-label');
+            if (lbl) lbl.textContent = isSaved ? 'Saved in Library' : 'Save Prompt';
+        }
+
+        if (totalSaves !== null) {
+            document.querySelectorAll('.js-prompt-save-count').forEach(el => {
+                el.textContent = totalSaves.toLocaleString();
+            });
+        }
+
+        if (typeof showToast === 'function') {
+            showToast(data.message || (isSaved ? 'Saved to your library! 🔖' : 'Removed from saved prompts.'), isSaved ? 'success' : 'info');
+        }
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast('Unable to update bookmark right now.', 'error');
+        }
+    }
+};
+
+window.shareCurrentPromptLink = function() {
+    const shareUrl = window.location.href;
+    if (navigator.share) {
+        navigator.share({ title: document.title, url: shareUrl }).catch(() => {});
+        return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(() => {
+            if (typeof showToast === 'function') {
+                showToast('Prompt link copied to clipboard! 🔗', 'success');
+            }
+        }).catch(() => {});
+    }
+};
 </script>
 
 <?php require __DIR__ . '/../layouts/footer.php'; ?>

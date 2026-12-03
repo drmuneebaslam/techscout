@@ -57,15 +57,22 @@ class ApiController {
             $activeReaction = $reactionType;
         }
 
-        $totalCount = (int)(Database::fetch("SELECT reaction_count FROM contents WHERE id = ?", [$contentId])['reaction_count'] ?? 0);
-        
+        $row = Database::fetch("SELECT slug, reaction_count, internal_notes FROM contents WHERE id = ?", [$contentId]);
+        $breakdown = Content::getReactionBreakdown(
+            $contentId,
+            (int)($row['reaction_count'] ?? 0),
+            (string)($row['internal_notes'] ?? '')
+        );
+        Content::invalidateCache($contentId, $row['slug'] ?? null);
+
         Response::json([
             'success' => true,
             'action' => $action,
             'active_reaction' => $activeReaction,
             'reaction_type' => $reactionType,
             'previous_reaction' => $existing['reaction_type'] ?? null,
-            'total_reactions' => $totalCount
+            'total_reactions' => $breakdown['total'],
+            'counts' => $breakdown['counts']
         ]);
     }
 
@@ -594,8 +601,17 @@ class ApiController {
     // Record Prompt Copy
     public function copyPrompt(Request $request, array $params): void {
         $id = (int)($params['id'] ?? 0);
-        Database::execute("UPDATE prompts SET copy_count = copy_count + 1 WHERE content_id = ?", [$id]);
-        Response::json(['success' => true]);
+        if ($id > 0) {
+            Database::execute("UPDATE prompts SET copy_count = COALESCE(copy_count, 0) + 1 WHERE content_id = ?", [$id]);
+            $row = Database::fetch("SELECT p.copy_count, c.slug FROM prompts p INNER JOIN contents c ON c.id = p.content_id WHERE p.content_id = ?", [$id]);
+            Content::invalidateCache($id, $row['slug'] ?? null);
+            Response::json([
+                'success' => true,
+                'copy_count' => (int)($row['copy_count'] ?? 0)
+            ]);
+            return;
+        }
+        Response::json(['success' => false, 'error' => 'Invalid prompt ID'], 400);
     }
 
     // Debounced Autosave for Author Studio
@@ -1148,15 +1164,19 @@ class ApiController {
 
             if ($existing) {
                 Database::execute("DELETE FROM bookmarks WHERE user_id = ? AND content_id = ?", [$userId, $contentId]);
+                Database::execute("UPDATE contents SET bookmark_count = GREATEST(0, COALESCE(bookmark_count, 0) - 1) WHERE id = ?", [$contentId]);
                 $isBookmarked = false;
                 $msg = 'Bookmark removed.';
             } else {
                 Database::execute("INSERT IGNORE INTO bookmarks (user_id, content_id, created_at) VALUES (?, ?, NOW())", [$userId, $contentId]);
+                Database::execute("UPDATE contents SET bookmark_count = COALESCE(bookmark_count, 0) + 1 WHERE id = ?", [$contentId]);
                 $isBookmarked = true;
                 $msg = 'Saved to your private bookmarks! 🔖';
             }
 
-            $totalBookmarks = (int)(Database::fetch("SELECT COUNT(*) as c FROM bookmarks WHERE content_id = ?", [$contentId])['c'] ?? 0);
+            $cRow = Database::fetch("SELECT slug, bookmark_count FROM contents WHERE id = ?", [$contentId]);
+            $totalBookmarks = Content::getBookmarkCount($contentId, (int)($cRow['bookmark_count'] ?? 0));
+            Content::invalidateCache($contentId, $cRow['slug'] ?? null);
 
             Response::json([
                 'success' => true,
