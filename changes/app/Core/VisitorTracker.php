@@ -63,13 +63,17 @@ class VisitorTracker {
                 return;
             }
 
-            // 2. Skip internal asset paths, service workers, and stream listeners to avoid self-referential loops
+            // 2. Skip internal asset paths, service workers, and polling/telemetry endpoints to avoid log bloat
             if (
                 str_starts_with($cleanPath, '/assets/') ||
                 str_starts_with($cleanPath, '/public/assets/') ||
                 str_starts_with($cleanPath, '/admin/visitors/stream') ||
+                str_starts_with($cleanPath, '/admin/analytics/realtime') ||
                 str_starts_with($cleanPath, '/api/v1/deploy/sync') ||
                 str_starts_with($cleanPath, '/api/v1/diagnostic-ping') ||
+                str_starts_with($cleanPath, '/api/v1/geo/timezone') ||
+                str_starts_with($cleanPath, '/api/v1/notifications') ||
+                str_starts_with($cleanPath, '/api/v1/telemetry/') ||
                 $cleanPath === '/favicon.ico' ||
                 $cleanPath === '/sw.js' ||
                 $cleanPath === '/manifest.json'
@@ -131,18 +135,43 @@ class VisitorTracker {
             $clientLang = substr(trim((string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')), 0, 40) ?: null;
             $clientTz = $_COOKIE['user_timezone'] ?? DateHelper::timezone();
 
-            // 12. Persist to Database with UTC Timestamp
-            // Save explicitly in UTC format (gmdate)
-            $nowUtc = gmdate('Y-m-d H:i:s');
+            // 11.5 Identify Main Visit vs Subrequest (AJAX, API, non-document fetches)
+            $isSubrequest = false;
+            if (
+                (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') ||
+                str_starts_with($cleanPath, '/api/') ||
+                (!empty($_SERVER['HTTP_SEC_FETCH_DEST']) && $_SERVER['HTTP_SEC_FETCH_DEST'] !== 'document' && $_SERVER['HTTP_SEC_FETCH_DEST'] !== 'iframe') ||
+                (!empty($_SERVER['HTTP_SEC_FETCH_MODE']) && $_SERVER['HTTP_SEC_FETCH_MODE'] === 'cors')
+            ) {
+                $isSubrequest = true;
+            }
 
-            Database::execute(
-                "INSERT INTO visitor_logs 
-                 (session_id, visitor_hash, ip_address, country_code, country_name, city, region, 
-                  user_id, username, request_method, request_uri, route_name, http_referer, referrer_domain, 
-                  user_agent, browser, browser_version, os, device_type, is_bot, bot_name, 
-                  http_status, response_time_ms, client_language, client_timezone, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
+            $isMainVisit = $isSubrequest ? 0 : 1;
+            $parentLogId = null;
+
+            if ($isMainVisit === 0) {
+                try {
+                    $parentRow = Database::getConnection()->query("SELECT id FROM visitor_logs WHERE session_id = " . Database::getConnection()->quote($sessionId) . " AND is_main_visit = 1 ORDER BY id DESC LIMIT 1")->fetch();
+                    if (!empty($parentRow['id'])) {
+                        $parentLogId = (int)$parentRow['id'];
+                    }
+                } catch (\Throwable $e) {}
+            }
+
+            // 12. Persist to Database with UTC Timestamp (never invoke renderDetailedError or spam error logs)
+            $nowUtc = gmdate('Y-m-d H:i:s');
+            $pdo = Database::getConnection();
+
+            try {
+                $stmt = $pdo->prepare(
+                    "INSERT INTO visitor_logs 
+                     (session_id, visitor_hash, ip_address, country_code, country_name, city, region, 
+                      user_id, username, request_method, request_uri, route_name, http_referer, referrer_domain, 
+                      user_agent, browser, browser_version, os, is_main_visit, parent_log_id, device_type, is_bot, bot_name, 
+                      http_status, response_time_ms, client_language, client_timezone, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                );
+                $stmt->execute([
                     $sessionId,
                     $visitorHash,
                     $ip,
@@ -161,6 +190,8 @@ class VisitorTracker {
                     $browser,
                     $browserVersion,
                     $os,
+                    $isMainVisit,
+                    $parentLogId,
                     $deviceType,
                     $isBot ? 1 : 0,
                     $botName,
@@ -169,8 +200,48 @@ class VisitorTracker {
                     $clientLang,
                     mb_substr($clientTz, 0, 60),
                     $nowUtc
-                ]
-            );
+                ]);
+            } catch (\Throwable $insertEx) {
+                // Schema-safe fallback if is_main_visit/parent_log_id columns are not yet present
+                try {
+                    $stmtFallback = $pdo->prepare(
+                        "INSERT INTO visitor_logs 
+                         (session_id, visitor_hash, ip_address, country_code, country_name, city, region, 
+                          user_id, username, request_method, request_uri, route_name, http_referer, referrer_domain, 
+                          user_agent, browser, browser_version, os, device_type, is_bot, bot_name, 
+                          http_status, response_time_ms, client_language, client_timezone, created_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    );
+                    $stmtFallback->execute([
+                        $sessionId,
+                        $visitorHash,
+                        $ip,
+                        $countryCode,
+                        $countryName,
+                        $city,
+                        $region,
+                        $userId,
+                        $username,
+                        strtoupper($request->method() ?: 'GET'),
+                        mb_substr($uri, 0, 490),
+                        mb_substr($cleanPath, 0, 95),
+                        $referrer ? mb_substr($referrer, 0, 490) : null,
+                        $referrerDomain ? mb_substr($referrerDomain, 0, 140) : null,
+                        mb_substr($userAgent, 0, 490),
+                        $browser,
+                        $browserVersion,
+                        $os,
+                        $deviceType,
+                        $isBot ? 1 : 0,
+                        $botName,
+                        $httpStatus,
+                        $durationMs,
+                        $clientLang,
+                        mb_substr($clientTz, 0, 60),
+                        $nowUtc
+                    ]);
+                } catch (\Throwable $fallbackEx) {}
+            }
         } catch (\Throwable $e) {
             // Failsafe: Never throw or disrupt response delivery
         }

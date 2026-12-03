@@ -86,9 +86,34 @@
 }
 
 .visitor-table td {
-  padding: 0.85rem 1rem;
+  padding: 0.62rem 0.85rem;
   border-bottom: 1px solid var(--admin-border-subtle, rgba(148,163,184,0.08));
   vertical-align: middle;
+}
+
+.visitor-bulk-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  margin-bottom: 1rem;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--admin-text-main);
+}
+
+.visitor-bulk-bar.is-visible {
+  display: flex;
+}
+
+.visitor-row-cb {
+  width: 16px;
+  height: 16px;
+  accent-color: #ef4444;
+  cursor: pointer;
 }
 
 .visitor-table tr:hover td {
@@ -410,18 +435,60 @@
     </select>
   </div>
 
+  <!-- Visit Scope -->
+  <div class="visitor-filter-item" style="flex: 1 1 150px;">
+    <label class="visitor-filter-label">Visit Scope</label>
+    <select name="scope" class="admin-modal-input" style="font-size: 0.84rem;">
+      <option value="all" <?= ($filters['scope'] ?? 'all') === 'all' ? 'selected' : '' ?>>All Requests</option>
+      <option value="main_only" <?= ($filters['scope'] ?? '') === 'main_only' ? 'selected' : '' ?>>Main Visits Only</option>
+      <option value="subrequests" <?= ($filters['scope'] ?? '') === 'subrequests' ? 'selected' : '' ?>>Subrequests / API</option>
+    </select>
+  </div>
+
+  <!-- Rows Per Page -->
+  <div class="visitor-filter-item" style="flex: 0 1 120px;">
+    <label class="visitor-filter-label">Per Page</label>
+    <select name="per_page" onchange="this.form.submit()" class="admin-modal-input" style="font-size: 0.84rem;">
+      <?php $activePerPage = (int)($perPage ?? 25); ?>
+      <?php foreach ([25, 50, 100, 250] as $pp): ?>
+        <option value="<?= $pp ?>" <?= $activePerPage === $pp ? 'selected' : '' ?>><?= $pp ?> rows</option>
+      <?php endforeach; ?>
+    </select>
+  </div>
+
   <!-- Submit Buttons -->
   <div style="display: flex; gap: 0.5rem; align-items: center;">
     <button type="submit" class="ts-btn ts-btn-primary ts-btn-sm" style="padding: 0.65rem 1.15rem; font-weight: 700;">
       <i data-lucide="filter"></i> Filter
     </button>
-    <?php if (!empty($filters['search']) || ($filters['device'] ?? 'all') !== 'all' || ($filters['status'] ?? 'all') !== 'all' || ($filters['bot'] ?? 'all') !== 'all'): ?>
+    <?php if (!empty($filters['search']) || ($filters['device'] ?? 'all') !== 'all' || ($filters['status'] ?? 'all') !== 'all' || ($filters['bot'] ?? 'all') !== 'all' || ($filters['scope'] ?? 'all') !== 'all'): ?>
       <a href="<?= url('/admin/visitors') ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="padding: 0.65rem 0.9rem;" title="Reset Filters">
         <i data-lucide="x"></i>
       </a>
     <?php endif; ?>
   </div>
 </form>
+
+<!-- Multi-Select Bulk Action Bar -->
+<?php $currentQueryStr = http_build_query($_GET); ?>
+<div id="visitorBulkBar" class="visitor-bulk-bar">
+  <div style="display: flex; align-items: center; gap: 0.65rem; font-size: 0.88rem; font-weight: 700;">
+    <i data-lucide="check-square" style="width: 17px; height: 17px; color: #ef4444;"></i>
+    <span><strong id="visitorSelectedCount">0</strong> visitor log(s) selected</span>
+  </div>
+  <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+    <form id="bulkDeleteVisitorsForm" method="POST" action="<?= url('/admin/visitors/bulk-delete') ?>" style="margin: 0;" onsubmit="return confirm('Permanently delete ' + document.getElementById('visitorSelectedCount').textContent + ' selected visitor log(s)?');">
+      <input type="hidden" name="ids" id="bulkDeleteVisitorIds" value="">
+      <input type="hidden" name="return_query" value="<?= htmlspecialchars($currentQueryStr) ?>">
+      <button type="submit" class="ts-btn ts-btn-primary ts-btn-sm" style="background: #ef4444; border-color: #ef4444; font-weight: 700;">
+        <i data-lucide="trash-2"></i> Delete Selected
+      </button>
+    </form>
+    <button type="button" onclick="clearVisitorSelection()" class="ts-btn ts-btn-outline ts-btn-sm">
+      Clear Selection
+    </button>
+  </div>
+</div>
 
 <!-- Visitor Telemetry Logs Table Card -->
 <div class="visitor-table-card">
@@ -441,6 +508,9 @@
     <table class="visitor-table">
       <thead>
         <tr>
+          <th style="width: 38px;">
+            <input type="checkbox" id="selectAllVisitors" class="visitor-row-cb" onchange="toggleAllVisitors(this)" title="Select All on Page">
+          </th>
           <th>Timestamp (UTC)</th>
           <th>IP &amp; Geolocation</th>
           <th>Identity</th>
@@ -454,7 +524,7 @@
       <tbody id="visitorFeedTbody">
         <?php if (empty($logs)): ?>
           <tr>
-            <td colspan="8" style="text-align: center; padding: 3rem 1rem; color: var(--ts-text-tertiary, #64748b);">
+            <td colspan="9" style="text-align: center; padding: 3rem 1rem; color: var(--ts-text-tertiary, #64748b);">
               <i data-lucide="inbox" style="width: 36px; height: 36px; margin-bottom: 0.5rem; opacity: 0.4;"></i>
               <div>No visitor events matched your active criteria.</div>
             </td>
@@ -469,6 +539,10 @@
               $methodClass = 'method-' . $methodLower;
             ?>
             <tr id="log-row-<?= $log['id'] ?>" data-log-id="<?= $log['id'] ?>">
+              <!-- Multi-Select Checkbox -->
+              <td>
+                <input type="checkbox" class="visitor-row-cb visitor-select-item" value="<?= (int)$log['id'] ?>" onchange="updateVisitorSelection()">
+              </td>
               <!-- Timestamp -->
               <td style="font-family: var(--admin-font-mono); font-size: 0.78rem; white-space: nowrap;">
                 <div style="color: var(--ts-text-primary, #f8fafc); font-weight: 600;"><?= substr($log['created_at'], 11, 8) ?> UTC</div>
@@ -566,8 +640,15 @@
                 <form method="POST" action="<?= url('/admin/visitors/block-ip') ?>" style="display: inline-block; margin: 0;" onsubmit="return confirm('Block IP address <?= htmlspecialchars($log['ip_address']) ?> in firewall perimeter?');">
                   <input type="hidden" name="ip_address" value="<?= htmlspecialchars($log['ip_address']) ?>">
                   <input type="hidden" name="reason" value="Enforced from Visitor Hub for <?= htmlspecialchars($log['request_uri']) ?>">
-                  <button type="submit" class="ts-btn ts-btn-outline ts-btn-sm" style="padding: 0.35rem 0.6rem; color: #ef4444; border-color: rgba(239,68,68,0.3);" title="Block IP in Firewall">
+                  <button type="submit" class="ts-btn ts-btn-outline ts-btn-sm" style="padding: 0.35rem 0.55rem; color: #f59e0b; border-color: rgba(245,158,11,0.35);" title="Block IP in Firewall">
                     <i data-lucide="shield-ban" style="width: 14px; height: 14px;"></i>
+                  </button>
+                </form>
+
+                <form method="POST" action="<?= url('/admin/visitors/delete/' . (int)$log['id']) ?>" style="display: inline-block; margin: 0;" onsubmit="return confirm('Delete visitor log #<?= (int)$log['id'] ?>?');">
+                  <input type="hidden" name="return_query" value="<?= htmlspecialchars($currentQueryStr) ?>">
+                  <button type="submit" class="ts-btn ts-btn-outline ts-btn-sm" style="padding: 0.35rem 0.55rem; color: #ef4444; border-color: rgba(239,68,68,0.35);" title="Delete Log Entry">
+                    <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
                   </button>
                 </form>
               </td>
@@ -587,16 +668,22 @@
       <div style="display: flex; gap: 0.5rem;">
         <?php 
           $queryParams = $_GET; 
+          $queryParams['page'] = 1;
+          $firstUrl = url('/admin/visitors') . '?' . http_build_query($queryParams);
           $queryParams['page'] = max(1, $page - 1);
           $prevUrl = url('/admin/visitors') . '?' . http_build_query($queryParams);
           $queryParams['page'] = min($totalPages, $page + 1);
           $nextUrl = url('/admin/visitors') . '?' . http_build_query($queryParams);
+          $queryParams['page'] = $totalPages;
+          $lastUrl = url('/admin/visitors') . '?' . http_build_query($queryParams);
         ?>
         <?php if ($page > 1): ?>
+          <a href="<?= $firstUrl ?>" class="ts-btn ts-btn-outline ts-btn-sm">&laquo; First</a>
           <a href="<?= $prevUrl ?>" class="ts-btn ts-btn-outline ts-btn-sm">&larr; Previous</a>
         <?php endif; ?>
         <?php if ($page < $totalPages): ?>
           <a href="<?= $nextUrl ?>" class="ts-btn ts-btn-outline ts-btn-sm">Next &rarr;</a>
+          <a href="<?= $lastUrl ?>" class="ts-btn ts-btn-outline ts-btn-sm">Last &raquo;</a>
         <?php endif; ?>
       </div>
     </div>
@@ -650,9 +737,12 @@
       <div style="margin-bottom: 1.25rem;">
         <label class="visitor-filter-label" style="margin-bottom: 0.5rem; display: block;">Retention Window</label>
         <select name="retention" class="admin-modal-input">
-          <option value="90_days">Delete logs older than 90 days</option>
-          <option value="30_days" selected>Delete logs older than 30 days</option>
+          <option value="only_bots">Delete Automated Bot Traffic Only</option>
+          <option value="only_subrequests">Delete Background Subrequests / API Hits Only</option>
+          <option value="1_day">Delete logs older than 24 hours</option>
           <option value="7_days">Delete logs older than 7 days</option>
+          <option value="30_days" selected>Delete logs older than 30 days</option>
+          <option value="90_days">Delete logs older than 90 days</option>
           <option value="all">Purge ALL logs (Truncate Table)</option>
         </select>
       </div>
@@ -745,6 +835,9 @@ function prependNewLogs(newLogs) {
     tr.style.transition = 'background-color 1.5s ease';
 
     tr.innerHTML = `
+      <td>
+        <input type="checkbox" class="visitor-row-cb visitor-select-item" value="${log.id}" onchange="updateVisitorSelection()">
+      </td>
       <td style="font-family: var(--admin-font-mono); font-size: 0.78rem; white-space: nowrap;">
         <div style="color: #38bdf8; font-weight: 700;">${log.created_at.substr(11, 8)} UTC</div>
         <div style="font-size: 0.7rem; color: var(--ts-text-tertiary, #64748b);">${log.created_at.substr(0, 10)}</div>
@@ -847,6 +940,32 @@ function openPurgeModal() {
 
 function closePurgeModal() {
   document.getElementById('purgeModal').style.display = 'none';
+}
+
+// Multi-select bulk deletion handlers
+function toggleAllVisitors(masterCheckbox) {
+  document.querySelectorAll('.visitor-select-item').forEach(function(cb) {
+    cb.checked = masterCheckbox.checked;
+  });
+  updateVisitorSelection();
+}
+
+function updateVisitorSelection() {
+  var checked = Array.from(document.querySelectorAll('.visitor-select-item:checked')).map(function(cb) { return cb.value; });
+  var bar = document.getElementById('visitorBulkBar');
+  var countEl = document.getElementById('visitorSelectedCount');
+  var idsInput = document.getElementById('bulkDeleteVisitorIds');
+
+  if (countEl) countEl.textContent = checked.length;
+  if (idsInput) idsInput.value = checked.join(',');
+  if (bar) bar.classList.toggle('is-visible', checked.length > 0);
+}
+
+function clearVisitorSelection() {
+  var master = document.getElementById('selectAllVisitors');
+  if (master) master.checked = false;
+  document.querySelectorAll('.visitor-select-item').forEach(function(cb) { cb.checked = false; });
+  updateVisitorSelection();
 }
 
 // Start Stream Poller

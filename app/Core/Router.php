@@ -87,8 +87,10 @@ class Router {
                 $uri = $request->uri();
                 $method = $request->method();
                 $ref = $_SERVER['HTTP_REFERER'] ?? 'direct';
-                // Avoid logging static asset probes or browser noise
-                if (!in_array($uri, ['/favicon.ico', '/robots.txt', '/apple-touch-icon.png', '/sitemap.xml'], true) && !str_starts_with($uri, '/assets/')) {
+                // Avoid logging static asset probes, browser noise, or automated vulnerability scanner probes
+                $lowerUri = strtolower($uri);
+                $isBotProbe = preg_match('#(wp-admin|wp-login|wp-includes|wp-content|xmlrpc\.php|\.env|\.git|phpmyadmin|wlwmanifest|eval-stdin|\.well-known|apple-touch-icon|ads\.txt|cgi-bin)#i', $lowerUri);
+                if (!$isBotProbe && !in_array($uri, ['/favicon.ico', '/robots.txt', '/sitemap.xml'], true) && !str_starts_with($uri, '/assets/')) {
                     \App\Core\ErrorLogger::log(
                         'NOT_FOUND_404',
                         "404 Route Not Found: {$method} {$uri} (Referrer: {$ref})",

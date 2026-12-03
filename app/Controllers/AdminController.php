@@ -4544,9 +4544,25 @@ class AdminController {
     // ------------------------------------------------------------------------
     public function featureFlags(Request $request): void {
         $flags = Database::query("SELECT * FROM feature_flags ORDER BY category ASC, name ASC");
+        $publicSections = \App\Core\SectionGate::getPublicSections();
+        $comingSoonSettings = [
+            'coming_soon_headline' => 'This Section Is Launching Soon',
+            'coming_soon_message' => 'We are putting the finishing touches on this section to deliver an extraordinary experience. Meanwhile, explore our live AI Prompt Library featuring curated Text Prompts and Visual Image Prompts!',
+            'coming_soon_eta' => 'Rolling Out Soon',
+            'coming_soon_show_nav_badges' => '1',
+        ];
+        try {
+            $rows = Database::query("SELECT key_name, key_value FROM site_settings WHERE key_name IN ('coming_soon_headline','coming_soon_message','coming_soon_eta','coming_soon_show_nav_badges')");
+            foreach ($rows as $r) {
+                $comingSoonSettings[$r['key_name']] = $r['key_value'];
+            }
+        } catch (\Throwable $e) {}
+
         Response::view('admin/feature_flags', [
-            'title' => 'Feature Flags & System Modules | Admin Hub',
-            'flags' => $flags
+            'title' => 'Public Sections & Feature Flags | Admin Hub',
+            'flags' => $flags,
+            'publicSections' => $publicSections,
+            'comingSoonSettings' => $comingSoonSettings
         ]);
     }
 
@@ -4567,18 +4583,77 @@ class AdminController {
         $enabled = $request->post('is_enabled') ? 1 : 0;
 
         if (!empty($key)) {
-            Database::execute("UPDATE feature_flags SET is_enabled = ?, updated_at = NOW() WHERE flag_key = ?", [$enabled, $key]);
+            $existing = Database::fetch("SELECT id FROM feature_flags WHERE flag_key = ?", [$key]);
+            if ($existing) {
+                Database::execute("UPDATE feature_flags SET is_enabled = ?, updated_at = NOW() WHERE flag_key = ?", [$enabled, $key]);
+            } else {
+                $sections = \App\Core\SectionGate::getPublicSections();
+                $meta = $sections[$key] ?? ['title' => $key, 'description' => 'Platform section toggle'];
+                Database::execute(
+                    "INSERT INTO feature_flags (flag_key, name, description, category, is_enabled, updated_at) VALUES (?, ?, ?, 'modules', ?, NOW())",
+                    [$key, $meta['title'], $meta['description'], $enabled]
+                );
+            }
+            \App\Core\FeatureFlag::setEnabled($key, $enabled === 1);
             AuditLog::record('toggle_feature_flag', 'feature_flags', null, ['flag_key' => $key, 'is_enabled' => $enabled]);
             Response::json([
                 'success' => true,
                 'flag_key' => $key,
                 'is_enabled' => $enabled,
-                'message' => 'Feature flag ' . $key . ' is now ' . ($enabled ? 'ONLINE' : 'DISABLED')
+                'message' => 'Feature flag ' . $key . ' is now ' . ($enabled ? 'LIVE' : 'COMING SOON / DISABLED')
             ]);
             return;
         }
 
         Response::json(['error' => 'Valid flag_key is required'], 400);
+    }
+
+    public function applyPublicSectionPreset(Request $request): void {
+        $preset = trim((string)$request->post('preset', 'prompts_only'));
+        $sections = \App\Core\SectionGate::getPublicSections();
+
+        foreach ($sections as $key => $meta) {
+            if ($preset === 'enable_all') {
+                $val = 1;
+            } else {
+                // prompts_only: only Prompts active, all other public sections show Coming Soon
+                $val = ($key === 'enable_prompts') ? 1 : 0;
+            }
+            $existing = Database::fetch("SELECT id FROM feature_flags WHERE flag_key = ?", [$key]);
+            if ($existing) {
+                Database::execute("UPDATE feature_flags SET is_enabled = ?, updated_at = NOW() WHERE flag_key = ?", [$val, $key]);
+            } else {
+                Database::execute(
+                    "INSERT INTO feature_flags (flag_key, name, description, category, is_enabled, updated_at) VALUES (?, ?, ?, 'modules', ?, NOW())",
+                    [$key, $meta['title'], $meta['description'], $val]
+                );
+            }
+        }
+
+        AuditLog::record('apply_public_section_preset', 'feature_flags', null, ['preset' => $preset]);
+        $msg = ($preset === 'enable_all')
+            ? 'All public sections are now LIVE across TechScout!'
+            : 'Prompts-Only Launch Mode activated: Prompts Library is LIVE, and all other public sections display Coming Soon.';
+        Session::flash('success', $msg);
+        Response::redirect('/admin/feature-flags');
+    }
+
+    public function saveComingSoonSettings(Request $request): void {
+        $updates = [
+            'coming_soon_headline' => trim((string)$request->post('coming_soon_headline', 'This Section Is Launching Soon')),
+            'coming_soon_message' => trim((string)$request->post('coming_soon_message', '')),
+            'coming_soon_eta' => trim((string)$request->post('coming_soon_eta', 'Rolling Out Soon')),
+            'coming_soon_show_nav_badges' => $request->post('coming_soon_show_nav_badges') ? '1' : '0',
+        ];
+        foreach ($updates as $k => $v) {
+            Database::execute(
+                "INSERT INTO site_settings (key_name, key_value, updated_at) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE key_value = VALUES(key_value), updated_at = NOW()",
+                [$k, $v]
+            );
+        }
+        AuditLog::record('save_coming_soon_settings', 'site_settings', null, ['keys' => array_keys($updates)]);
+        Session::flash('success', 'Coming Soon page messaging & navigation badge preferences saved.');
+        Response::redirect('/admin/feature-flags');
     }
 
     // ------------------------------------------------------------------------
@@ -5786,7 +5861,7 @@ class AdminController {
             'cdn' => ['cdn_minify_assets'],
             'media' => ['auto_compress_images', 'cdn_enabled'],
             'seo' => ['search_highlight_matches', 'seo_auto_generate_sitemap'],
-            'analytics' => ['analytics_track_internal_telemetry', 'analytics_anonymize_ips'],
+            'analytics' => ['analytics_ga4_enabled', 'analytics_ga4_exclude_admins', 'analytics_ga4_track_events', 'analytics_track_internal_telemetry', 'analytics_anonymize_ips'],
             'notifications' => ['notifications_inapp_enabled', 'notifications_sound_enabled'],
             'moderation' => ['moderation_auto_engine_enabled'],
             'api' => ['api_public_enabled', 'api_require_auth_public', 'api_expose_swagger'],
@@ -8001,6 +8076,12 @@ class AdminController {
         $type = trim((string)($request->query('type') ?? ''));
         $search = trim((string)($request->query('q') ?? ''));
         $status = trim((string)($request->query('status') ?? 'all'));
+        $page = max(1, (int)$request->query('page', 1));
+        $perPage = (int)$request->query('per_page', 50);
+        if (!in_array($perPage, [25, 50, 100, 250], true)) {
+            $perPage = 50;
+        }
+        $offset = ($page - 1) * $perPage;
 
         $where = [];
         $params = [];
@@ -8011,7 +8092,8 @@ class AdminController {
         }
 
         if ($search !== '') {
-            $where[] = "(message LIKE ? OR file LIKE ? OR request_uri LIKE ?)";
+            $where[] = "(message LIKE ? OR file LIKE ? OR request_uri LIKE ? OR ip_address LIKE ?)";
+            $params[] = "%{$search}%";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
@@ -8025,27 +8107,396 @@ class AdminController {
 
         $whereSql = !empty($where) ? "WHERE " . implode(" AND ", $where) : "";
 
-        $logs = Database::query("SELECT * FROM system_error_logs {$whereSql} ORDER BY id DESC LIMIT 150", $params);
+        $filteredTotal = (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs {$whereSql}", $params)['c'] ?? 0);
+        $totalPages = max(1, (int)ceil($filteredTotal / $perPage));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+            $offset = ($page - 1) * $perPage;
+        }
+
+        $logs = Database::query("SELECT * FROM system_error_logs {$whereSql} ORDER BY id DESC LIMIT {$perPage} OFFSET {$offset}", $params);
+
+        // Single-pass aggregate KPI query (MISTAKE-32: avoid multiple round trips on 11k+ rows)
+        $statsRow = Database::fetch("
+            SELECT
+                COUNT(*) as total,
+                SUM(CASE WHEN resolved = 0 THEN 1 ELSE 0 END) as unresolved,
+                SUM(CASE WHEN error_type IN ('FATAL_ERROR', 'E_ERROR', 'E_COMPILE_ERROR') THEN 1 ELSE 0 END) as fatal,
+                SUM(CASE WHEN error_type IN ('DATABASE_ERROR', 'DATABASE_SILENT_ERROR', 'PDOException') THEN 1 ELSE 0 END) as db_errors,
+                SUM(CASE WHEN error_type = 'JAVASCRIPT_ERROR' THEN 1 ELSE 0 END) as client_js,
+                SUM(CASE WHEN error_type = 'NOT_FOUND_404' THEN 1 ELSE 0 END) as not_found
+            FROM system_error_logs
+        ") ?: [];
 
         $stats = [
-            'total' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs")['c'] ?? 0),
-            'unresolved' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs WHERE resolved = 0")['c'] ?? 0),
-            'fatal' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs WHERE error_type IN ('FATAL_ERROR', 'E_ERROR', 'E_COMPILE_ERROR')")['c'] ?? 0),
-            'db_errors' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs WHERE error_type = 'DATABASE_ERROR'")['c'] ?? 0),
-            'client_js' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs WHERE error_type = 'JAVASCRIPT_ERROR'")['c'] ?? 0),
-            'not_found' => (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs WHERE error_type = 'NOT_FOUND_404'")['c'] ?? 0),
+            'total' => (int)($statsRow['total'] ?? 0),
+            'unresolved' => (int)($statsRow['unresolved'] ?? 0),
+            'fatal' => (int)($statsRow['fatal'] ?? 0),
+            'db_errors' => (int)($statsRow['db_errors'] ?? 0),
+            'client_js' => (int)($statsRow['client_js'] ?? 0),
+            'not_found' => (int)($statsRow['not_found'] ?? 0),
         ];
 
-        $distinctTypes = Database::query("SELECT DISTINCT error_type FROM system_error_logs ORDER BY error_type ASC");
+        // Estimate table footprint in MB
+        $tableSizeMb = 0.0;
+        try {
+            $sz = Database::fetch("SELECT ROUND((data_length + index_length) / 1024 / 1024, 2) AS size_mb FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'system_error_logs' LIMIT 1");
+            $tableSizeMb = (float)($sz['size_mb'] ?? 0.0);
+        } catch (\Throwable $e) {}
+
+        // Top 15 grouped recurring error signatures across ALL rows
+        $topErrorGroups = [];
+        try {
+            $topErrorGroups = Database::query("
+                SELECT
+                    error_type,
+                    LEFT(message, 220) AS msg_prefix,
+                    file,
+                    line,
+                    COUNT(*) AS occurrences,
+                    SUM(CASE WHEN resolved = 0 THEN 1 ELSE 0 END) AS unresolved_cnt,
+                    MIN(created_at) AS first_seen,
+                    MAX(created_at) AS last_seen,
+                    MAX(request_uri) AS sample_uri
+                FROM system_error_logs
+                GROUP BY error_type, LEFT(message, 220), file, line
+                ORDER BY occurrences DESC
+                LIMIT 15
+            ");
+        } catch (\Throwable $e) {}
+
+        $distinctTypes = Database::query("SELECT error_type, COUNT(*) as cnt FROM system_error_logs GROUP BY error_type ORDER BY cnt DESC");
 
         Response::view('admin/system_logs', [
             'logs' => $logs,
             'stats' => $stats,
+            'tableSizeMb' => $tableSizeMb,
+            'topErrorGroups' => $topErrorGroups,
             'distinctTypes' => $distinctTypes,
             'activeType' => $type,
             'activeSearch' => $search,
-            'activeStatus' => $status
+            'activeStatus' => $status,
+            'page' => $page,
+            'perPage' => $perPage,
+            'totalPages' => $totalPages,
+            'filteredTotal' => $filteredTotal
         ]);
+    }
+
+    /**
+     * Memory-safe Streaming Export for system_error_logs (handles 10,000+ rows & 20MB+ without timeout/OOM)
+     * Formats:
+     *   - summary (Markdown/Text grouped diagnostic report — tiny, ideal for sharing!)
+     *   - summary_json (Grouped JSON diagnostic report)
+     *   - csv (Chunked keyset-streamed CSV respecting active filters)
+     *   - json (Chunked keyset-streamed NDJSON/JSON respecting active filters)
+     */
+    public function exportSystemLogs(Request $request): void {
+        @set_time_limit(0);
+        if (function_exists('ini_set')) {
+            @ini_set('memory_limit', '256M');
+        }
+
+        $format = strtolower(trim((string)($request->query('format') ?? 'summary')));
+        $type = trim((string)($request->query('type') ?? ''));
+        $search = trim((string)($request->query('q') ?? ''));
+        $status = trim((string)($request->query('status') ?? 'all'));
+        $includeTraces = ((string)$request->query('include_traces', '0')) === '1';
+
+        $where = [];
+        $params = [];
+        if ($type !== '') {
+            $where[] = "error_type = ?";
+            $params[] = $type;
+        }
+        if ($search !== '') {
+            $where[] = "(message LIKE ? OR file LIKE ? OR request_uri LIKE ? OR ip_address LIKE ?)";
+            $params[] = "%{$search}%";
+            $params[] = "%{$search}%";
+            $params[] = "%{$search}%";
+            $params[] = "%{$search}%";
+        }
+        if ($status === 'unresolved') {
+            $where[] = "resolved = 0";
+        } elseif ($status === 'resolved') {
+            $where[] = "resolved = 1";
+        }
+        $whereSql = !empty($where) ? "WHERE " . implode(" AND ", $where) : "";
+
+        // Clear any output buffers before streaming
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+
+        $stamp = gmdate('Ymd_His');
+
+        if ($format === 'summary' || $format === 'summary_json') {
+            $totalCount = (int)(Database::fetch("SELECT COUNT(*) as c FROM system_error_logs {$whereSql}", $params)['c'] ?? 0);
+            $byType = Database::query("SELECT error_type, COUNT(*) as cnt, SUM(CASE WHEN resolved = 0 THEN 1 ELSE 0 END) as unresolved FROM system_error_logs {$whereSql} GROUP BY error_type ORDER BY cnt DESC", $params);
+            $groups = Database::query("
+                SELECT
+                    error_type,
+                    LEFT(message, 400) AS message_sample,
+                    file,
+                    line,
+                    COUNT(*) AS occurrences,
+                    SUM(CASE WHEN resolved = 0 THEN 1 ELSE 0 END) AS unresolved_count,
+                    MIN(created_at) AS first_seen,
+                    MAX(created_at) AS last_seen,
+                    MAX(request_method) AS sample_method,
+                    MAX(request_uri) AS sample_uri,
+                    LEFT(MAX(stack_trace), 500) AS sample_trace
+                FROM system_error_logs
+                {$whereSql}
+                GROUP BY error_type, LEFT(message, 400), file, line
+                ORDER BY occurrences DESC
+                LIMIT 100
+            ", $params);
+
+            if ($format === 'summary_json') {
+                header('Content-Type: application/json; charset=UTF-8');
+                header('Content-Disposition: attachment; filename="techscout_error_summary_' . $stamp . '.json"');
+                echo json_encode([
+                    'generated_at_utc' => gmdate('Y-m-d H:i:s') . ' UTC',
+                    'total_matching_logs' => $totalCount,
+                    'filters' => ['type' => $type, 'status' => $status, 'q' => $search],
+                    'breakdown_by_type' => $byType,
+                    'top_error_groups' => $groups
+                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            header('Content-Type: text/markdown; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="techscout_error_summary_' . $stamp . '.md"');
+
+            echo "# TechScout System Error Logs Diagnostic Summary\n";
+            echo "- Generated (UTC): " . gmdate('Y-m-d H:i:s') . " UTC\n";
+            echo "- Total Matching Error Rows: " . number_format($totalCount) . "\n";
+            echo "- Filters: type=" . ($type ?: 'ALL') . ", status={$status}, search=" . ($search ?: 'NONE') . "\n\n";
+
+            echo "## Breakdown by Error Type\n";
+            foreach ($byType as $bt) {
+                echo "- **{$bt['error_type']}**: " . number_format((int)$bt['cnt']) . " total (" . number_format((int)$bt['unresolved']) . " unresolved)\n";
+            }
+
+            echo "\n## Top Recurring Error Signatures (Up to 100 Groups)\n\n";
+            $idx = 1;
+            foreach ($groups as $g) {
+                echo "### #{$idx} [{$g['error_type']}] — " . number_format((int)$g['occurrences']) . " occurrences ({$g['unresolved_count']} unresolved)\n";
+                echo "- **Message:** " . str_replace(["\r", "\n"], ' ', (string)$g['message_sample']) . "\n";
+                echo "- **File:** `" . ($g['file'] ?: 'unknown') . ":" . ($g['line'] ?? 0) . "`\n";
+                echo "- **Sample Request:** `{$g['sample_method']} {$g['sample_uri']}`\n";
+                echo "- **Window:** {$g['first_seen']} -> {$g['last_seen']}\n";
+                if (!empty($g['sample_trace'])) {
+                    echo "- **Trace Snippet:**\n```\n" . trim((string)$g['sample_trace']) . "\n```\n";
+                }
+                echo "\n";
+                $idx++;
+            }
+            exit;
+        }
+
+        // Keyset-paginated streaming export (zero memory exhaustion even on 100k+ rows)
+        $pdo = Database::getConnection();
+        $batchSize = 500;
+        $lastId = PHP_INT_MAX;
+
+        if ($format === 'json') {
+            header('Content-Type: application/x-ndjson; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="techscout_error_logs_' . $stamp . '.ndjson"');
+            header('Pragma: no-cache');
+
+            while (true) {
+                $chunkWhere = $where;
+                $chunkParams = $params;
+                $chunkWhere[] = "id < ?";
+                $chunkParams[] = $lastId;
+                $cols = $includeTraces
+                    ? "id, error_type, message, file, line, stack_trace, request_method, request_uri, ip_address, user_id, resolved, created_at"
+                    : "id, error_type, LEFT(message, 500) AS message, file, line, request_method, request_uri, ip_address, user_id, resolved, created_at";
+
+                $stmt = $pdo->prepare("SELECT {$cols} FROM system_error_logs WHERE " . implode(" AND ", $chunkWhere) . " ORDER BY id DESC LIMIT {$batchSize}");
+                $stmt->execute($chunkParams);
+                $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                if (empty($rows)) {
+                    break;
+                }
+                foreach ($rows as $row) {
+                    echo json_encode($row, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+                    $lastId = (int)$row['id'];
+                }
+                @flush();
+                if (count($rows) < $batchSize) {
+                    break;
+                }
+            }
+            exit;
+        }
+
+        // Default streaming CSV
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="techscout_error_logs_' . $stamp . '.csv"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        $csvHeader = ['ID', 'Error Type', 'Message', 'File', 'Line', 'Method', 'Request URI', 'IP Address', 'User ID', 'Resolved', 'Created At'];
+        if ($includeTraces) {
+            $csvHeader[] = 'Stack Trace';
+        }
+        fputcsv($out, $csvHeader);
+
+        while (true) {
+            $chunkWhere = $where;
+            $chunkParams = $params;
+            $chunkWhere[] = "id < ?";
+            $chunkParams[] = $lastId;
+            $cols = $includeTraces
+                ? "id, error_type, message, file, line, request_method, request_uri, ip_address, user_id, resolved, created_at, LEFT(stack_trace, 1500) AS stack_trace"
+                : "id, error_type, LEFT(message, 500) AS message, file, line, request_method, request_uri, ip_address, user_id, resolved, created_at";
+
+            $stmt = $pdo->prepare("SELECT {$cols} FROM system_error_logs WHERE " . implode(" AND ", $chunkWhere) . " ORDER BY id DESC LIMIT {$batchSize}");
+            $stmt->execute($chunkParams);
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                break;
+            }
+            foreach ($rows as $row) {
+                $lineArr = [
+                    $row['id'],
+                    $row['error_type'],
+                    preg_replace('/\s+/', ' ', (string)($row['message'] ?? '')),
+                    $row['file'] ?? '',
+                    $row['line'] ?? '',
+                    $row['request_method'] ?? '',
+                    $row['request_uri'] ?? '',
+                    $row['ip_address'] ?? '',
+                    $row['user_id'] ?? '',
+                    !empty($row['resolved']) ? 'Yes' : 'No',
+                    $row['created_at'] ?? ''
+                ];
+                if ($includeTraces) {
+                    $lineArr[] = preg_replace('/\s+/', ' ', (string)($row['stack_trace'] ?? ''));
+                }
+                fputcsv($out, $lineArr);
+                $lastId = (int)$row['id'];
+            }
+            @flush();
+            if (count($rows) < $batchSize) {
+                break;
+            }
+        }
+        fclose($out);
+        exit;
+    }
+
+    public function bulkDeleteSystemLogs(Request $request): void {
+        $ids = $request->post('ids');
+        if (is_string($ids)) {
+            $ids = array_filter(array_map('intval', explode(',', $ids)));
+        } elseif (is_array($ids)) {
+            $ids = array_values(array_filter(array_map('intval', $ids), fn($v) => $v > 0));
+        } else {
+            $ids = [];
+        }
+
+        if (empty($ids)) {
+            Session::flash('error', 'No error log rows were selected.');
+            Response::redirect('/admin/system-logs');
+            return;
+        }
+
+        foreach (array_chunk($ids, 200) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            Database::execute("DELETE FROM system_error_logs WHERE id IN ({$placeholders})", $chunk);
+        }
+        AuditLog::log('admin.bulk_delete_system_logs', 'system_error_logs', 0, ['deleted_count' => count($ids)]);
+        Session::flash('success', number_format(count($ids)) . ' selected error log(s) permanently deleted.');
+        Response::redirect('/admin/system-logs');
+    }
+
+    public function bulkResolveSystemLogs(Request $request): void {
+        $ids = $request->post('ids');
+        if (is_string($ids)) {
+            $ids = array_filter(array_map('intval', explode(',', $ids)));
+        } elseif (is_array($ids)) {
+            $ids = array_values(array_filter(array_map('intval', $ids), fn($v) => $v > 0));
+        } else {
+            $ids = [];
+        }
+
+        if (empty($ids)) {
+            Session::flash('error', 'No error log rows were selected.');
+            Response::redirect('/admin/system-logs');
+            return;
+        }
+
+        foreach (array_chunk($ids, 200) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            Database::execute("UPDATE system_error_logs SET resolved = 1 WHERE id IN ({$placeholders})", $chunk);
+        }
+        Session::flash('success', number_format(count($ids)) . ' selected error log(s) marked as resolved.');
+        Response::redirect('/admin/system-logs');
+    }
+
+    public function deleteSystemLogSignature(Request $request): void {
+        $errorType = trim((string)$request->post('error_type', ''));
+        $msgPrefix = (string)$request->post('msg_prefix', '');
+        $file = $request->post('file');
+        $line = $request->post('line');
+
+        if ($errorType === '' && $msgPrefix === '') {
+            Session::flash('error', 'Invalid error signature.');
+            Response::redirect('/admin/system-logs');
+            return;
+        }
+
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("DELETE FROM system_error_logs WHERE error_type = ? AND LEFT(message, 220) = ? AND file <=> ? AND line <=> ?");
+        $stmt->execute([
+            $errorType,
+            $msgPrefix,
+            ($file === '' || $file === null) ? null : (string)$file,
+            ($line === '' || $line === null) ? null : (int)$line
+        ]);
+        $affected = $stmt->rowCount();
+
+        AuditLog::log('admin.delete_system_log_signature', 'system_error_logs', 0, ['error_type' => $errorType, 'deleted' => $affected]);
+        Session::flash('success', 'Removed ' . number_format($affected) . ' matching duplicate error log(s).');
+        Response::redirect('/admin/system-logs');
+    }
+
+    public function purgeSystemLogs(Request $request): void {
+        $mode = trim((string)$request->post('purge_mode', 'resolved'));
+        try {
+            $pdo = Database::getConnection();
+            if ($mode === 'all') {
+                $pdo->exec("TRUNCATE TABLE system_error_logs");
+                Session::flash('success', 'All system error logs truncated and storage reclaimed.');
+            } elseif ($mode === 'resolved') {
+                $cnt = $pdo->exec("DELETE FROM system_error_logs WHERE resolved = 1");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' resolved error log(s).');
+            } elseif ($mode === 'not_found_404') {
+                $cnt = $pdo->exec("DELETE FROM system_error_logs WHERE error_type = 'NOT_FOUND_404'");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' 404 Not Found log(s).');
+            } elseif ($mode === 'warnings_notices') {
+                $cnt = $pdo->exec("DELETE FROM system_error_logs WHERE error_type IN ('E_WARNING', 'E_NOTICE', 'E_DEPRECATED', 'E_USER_WARNING', 'E_USER_NOTICE')");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' PHP warning/notice log(s).');
+            } elseif ($mode === '7_days') {
+                $cnt = $pdo->exec("DELETE FROM system_error_logs WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' error log(s) older than 7 days.');
+            } elseif ($mode === '30_days') {
+                $cnt = $pdo->exec("DELETE FROM system_error_logs WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' error log(s) older than 30 days.');
+            }
+            if ($mode !== 'all') {
+                try { $pdo->exec("OPTIMIZE TABLE system_error_logs"); } catch (\Throwable $optEx) {}
+            }
+        } catch (\Throwable $e) {
+            Session::flash('error', 'Purge failed: ' . $e->getMessage());
+        }
+        Response::redirect('/admin/system-logs');
     }
 
     public function resolveSystemLog(Request $request, array $params): void {
@@ -9586,8 +10037,12 @@ class AdminController {
         $deviceFilter = trim((string)$request->query('device', 'all'));
         $statusFilter = trim((string)$request->query('status', 'all'));
         $botFilter = trim((string)$request->query('bot', 'all'));
+        $scopeFilter = trim((string)$request->query('scope', 'all'));
         $page = max(1, (int)$request->query('page', 1));
-        $perPage = 50;
+        $perPage = (int)$request->query('per_page', 25);
+        if (!in_array($perPage, [25, 50, 100, 250], true)) {
+            $perPage = 25;
+        }
         $offset = ($page - 1) * $perPage;
 
         $where = ["1=1"];
@@ -9615,6 +10070,12 @@ class AdminController {
             $where[] = "is_bot = 0";
         }
 
+        if ($scopeFilter === 'main_only') {
+            $where[] = "is_main_visit = 1";
+        } elseif ($scopeFilter === 'subrequests') {
+            $where[] = "is_main_visit = 0";
+        }
+
         $whereClause = implode(" AND ", $where);
 
         // Fetch paginated logs
@@ -9624,13 +10085,21 @@ class AdminController {
             $totalRow = Database::fetch("SELECT COUNT(*) as cnt FROM visitor_logs WHERE {$whereClause}", $params);
             $totalLogs = (int)($totalRow['cnt'] ?? 0);
 
+            $totalPages = max(1, (int)ceil($totalLogs / $perPage));
+            if ($page > $totalPages) {
+                $page = $totalPages;
+                $offset = ($page - 1) * $perPage;
+            }
+
             $logs = Database::query("
                 SELECT * FROM visitor_logs 
                 WHERE {$whereClause} 
                 ORDER BY id DESC 
                 LIMIT {$perPage} OFFSET {$offset}
             ", $params);
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+            $totalPages = 1;
+        }
 
         $totalPages = max(1, (int)ceil($totalLogs / $perPage));
 
@@ -9723,13 +10192,15 @@ class AdminController {
             'topPaths' => $topPaths,
             'topBrowsers' => $topBrowsers,
             'page' => $page,
+            'perPage' => $perPage,
             'totalPages' => $totalPages,
             'totalLogs' => $totalLogs,
             'filters' => [
                 'search' => $search,
                 'device' => $deviceFilter,
                 'status' => $statusFilter,
-                'bot' => $botFilter
+                'bot' => $botFilter,
+                'scope' => $scopeFilter
             ]
         ]);
     }
@@ -9823,6 +10294,55 @@ class AdminController {
     }
 
     /**
+     * Multi-Select Bulk Delete Visitor Logs
+     */
+    public function bulkDeleteVisitorLogs(Request $request): void {
+        Auth::requireRole(['admin', 'super_admin']);
+        $ids = $request->post('ids');
+        if (is_string($ids)) {
+            $ids = array_values(array_filter(array_map('intval', explode(',', $ids)), fn($v) => $v > 0));
+        } elseif (is_array($ids)) {
+            $ids = array_values(array_filter(array_map('intval', $ids), fn($v) => $v > 0));
+        } else {
+            $ids = [];
+        }
+
+        if (empty($ids)) {
+            Session::flash('error', 'No visitor log entries selected for deletion.');
+            Response::redirect('/admin/visitors');
+            return;
+        }
+
+        try {
+            foreach (array_chunk($ids, 200) as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                Database::execute("DELETE FROM visitor_logs WHERE id IN ({$placeholders})", $chunk);
+            }
+            AuditLog::log('admin.bulk_delete_visitor_logs', 'visitor_logs', 0, ['deleted_count' => count($ids)]);
+            Session::flash('success', number_format(count($ids)) . ' selected visitor log(s) deleted.');
+        } catch (\Throwable $e) {
+            Session::flash('error', 'Bulk delete failed: ' . $e->getMessage());
+        }
+
+        $returnQuery = trim((string)$request->post('return_query', ''));
+        Response::redirect('/admin/visitors' . ($returnQuery ? '?' . ltrim($returnQuery, '?') : ''));
+    }
+
+    /**
+     * Single-Row Delete Visitor Log
+     */
+    public function deleteVisitorLog(Request $request, array $params): void {
+        Auth::requireRole(['admin', 'super_admin']);
+        $id = (int)($params['id'] ?? 0);
+        if ($id > 0) {
+            Database::execute("DELETE FROM visitor_logs WHERE id = ?", [$id]);
+            Session::flash('success', 'Visitor log #' . $id . ' removed.');
+        }
+        $returnQuery = trim((string)$request->post('return_query', ''));
+        Response::redirect('/admin/visitors' . ($returnQuery ? '?' . ltrim($returnQuery, '?') : ''));
+    }
+
+    /**
      * Purge Old Visitor Intelligence Logs
      */
     public function purgeVisitorLogs(Request $request): void {
@@ -9830,18 +10350,31 @@ class AdminController {
         $retention = $request->post('retention', '30_days');
 
         try {
+            $pdo = Database::getConnection();
             if ($retention === 'all') {
-                Database::execute("TRUNCATE TABLE visitor_logs");
+                $pdo->exec("TRUNCATE TABLE visitor_logs");
                 Session::flash('success', 'All visitor intelligence records purged successfully.');
+            } elseif ($retention === 'only_bots') {
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE is_bot = 1");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' automated bot visitor log(s).');
+            } elseif ($retention === 'only_subrequests') {
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE is_main_visit = 0");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' background subrequest/API visitor log(s).');
+            } elseif ($retention === '1_day') {
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' visitor records older than 24 hours.');
             } elseif ($retention === '7_days') {
-                Database::execute("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)");
-                Session::flash('success', 'Visitor records older than 7 days purged successfully.');
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' visitor records older than 7 days.');
             } elseif ($retention === '30_days') {
-                Database::execute("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY)");
-                Session::flash('success', 'Visitor records older than 30 days purged successfully.');
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' visitor records older than 30 days.');
             } elseif ($retention === '90_days') {
-                Database::execute("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY)");
-                Session::flash('success', 'Visitor records older than 90 days purged successfully.');
+                $cnt = $pdo->exec("DELETE FROM visitor_logs WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY)");
+                Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' visitor records older than 90 days.');
+            }
+            if ($retention !== 'all') {
+                try { $pdo->exec("OPTIMIZE TABLE visitor_logs"); } catch (\Throwable $optEx) {}
             }
         } catch (\Throwable $e) {
             Session::flash('error', 'Purge failed: ' . $e->getMessage());

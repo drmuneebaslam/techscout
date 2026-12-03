@@ -883,34 +883,89 @@
         <!-- ================================================================= -->
         <!-- 11. ANALYTICS -->
         <!-- ================================================================= -->
+        <?php
+          $ga4IdVal = trim((string)($settings['analytics_ga4_id'] ?? ''));
+          $ga4EnabledVal = ($settings['analytics_ga4_enabled'] ?? '1') !== '0';
+          $ga4ValidVal = $ga4IdVal !== '' && preg_match('/^(G|GT|AW|DC)-[A-Z0-9]+$/i', $ga4IdVal);
+        ?>
         <div class="settings-pane" id="pane_analytics" style="<?= $activeTab === 'analytics' ? 'display:block;' : 'display:none;' ?>">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid var(--admin-border-subtle); padding-bottom: 1rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid var(--admin-border-subtle); padding-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
             <div>
-              <h2 style="font-size: 1.35rem; color: #f8fafc; margin: 0;">📊 Analytics &amp; Visitor Telemetry</h2>
-              <p style="color: #64748b; font-size: 0.85rem; margin: 0.25rem 0 0 0;">Google Analytics 4, Plausible, PostHog, and internal scroll/click tracking.</p>
-            </div>
-            <a href="<?= url('/admin/analytics') ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="color: #38bdf8;">View Analytics HUD ↗</a>
-          </div>
-
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.25rem;">
-            <div>
-              <label class="admin-modal-label">Google Analytics 4 (Measurement ID)</label>
-              <input type="text" name="analytics_ga4_id" value="<?= htmlspecialchars($settings['analytics_ga4_id'] ?? '') ?>" placeholder="G-XXXXXXXXXX" class="admin-modal-input">
-            </div>
-            <div>
-              <label class="admin-modal-label">Plausible / PostHog Domain</label>
-              <input type="text" name="analytics_plausible_domain" value="<?= htmlspecialchars($settings['analytics_plausible_domain'] ?? '') ?>" placeholder="techscout.online" class="admin-modal-input">
-            </div>
-          </div>
-
-          <div style="background: rgba(15,23,42,0.6); padding: 1rem; border-radius: 8px; border: 1px solid var(--admin-border-subtle);">
-            <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer;">
-              <input type="checkbox" name="analytics_anonymize_ips" value="1" <?= ($settings['analytics_anonymize_ips'] ?? '1') === '1' ? 'checked' : '' ?> style="accent-color: #10b981; width: 18px; height: 18px;">
-              <div>
-                <strong style="color: #f8fafc;">GDPR Strict Mode: Anonymize IP Addresses</strong>
-                <p style="color: #64748b; font-size: 0.8rem; margin: 0.2rem 0 0 0;">Mask the last octet of visitor IP addresses before logging analytics events.</p>
+              <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; flex-wrap: wrap;">
+                <h2 style="font-size: 1.35rem; color: var(--admin-text-main); margin: 0;">📊 Google Analytics 4 &amp; Visitor Telemetry</h2>
+                <?php if ($ga4ValidVal && $ga4EnabledVal): ?>
+                  <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; font-weight: 800;">✓ GA4 ACTIVE</span>
+                <?php elseif ($ga4IdVal !== '' && !$ga4EnabledVal): ?>
+                  <span class="ts-badge ts-badge-amber" style="font-size: 0.68rem; font-weight: 800;">PAUSED</span>
+                <?php else: ?>
+                  <span class="ts-badge ts-badge-cyan" style="font-size: 0.68rem; font-weight: 800;">NOT CONFIGURED</span>
+                <?php endif; ?>
               </div>
-            </label>
+              <p style="color: var(--admin-text-muted); font-size: 0.85rem; margin: 0.2rem 0 0 0;">Live Google Analytics 4 (gtag.js), Plausible Analytics, and custom prompt interaction events.</p>
+            </div>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <a href="<?= url('/admin/analytics') ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="color: #38bdf8;">View Analytics HUD ↗</a>
+              <button type="submit" class="ts-btn ts-btn-primary ts-btn-sm">Save Analytics</button>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; margin-bottom: 1.25rem;">
+            <div>
+              <label class="admin-modal-label">Google Analytics 4 Measurement ID</label>
+              <input type="text" name="analytics_ga4_id" value="<?= htmlspecialchars($ga4IdVal) ?>" placeholder="G-XXXXXXXXXX" pattern="^((G|GT|AW|DC)-[A-Za-z0-9]+)?$" class="admin-modal-input" style="font-family: var(--admin-font-mono);">
+              <div style="font-size: 0.74rem; color: var(--admin-text-muted); margin-top: 0.3rem;">
+                Find in Google Analytics &rarr; Admin &rarr; Data Streams &rarr; Web &rarr; Measurement ID (starts with <code>G-</code>).
+              </div>
+            </div>
+            <div>
+              <label class="admin-modal-label">Plausible Analytics Domain (Optional)</label>
+              <input type="text" name="analytics_plausible_domain" value="<?= htmlspecialchars($settings['analytics_plausible_domain'] ?? '') ?>" placeholder="techscout.online" class="admin-modal-input">
+              <div style="font-size: 0.74rem; color: var(--admin-text-muted); margin-top: 0.3rem;">
+                Leave empty unless you also use Plausible Analytics.
+              </div>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.9rem; margin-bottom: 1.25rem;">
+            <div style="background: var(--admin-bg-surface); padding: 1rem; border-radius: 10px; border: 1px solid var(--admin-border-subtle);">
+              <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer;">
+                <input type="checkbox" name="analytics_ga4_enabled" value="1" <?= $ga4EnabledVal ? 'checked' : '' ?> style="accent-color: #10b981; width: 18px; height: 18px; margin-top: 2px;">
+                <div>
+                  <strong style="color: var(--admin-text-main); font-size: 0.9rem;">Enable Google Analytics 4 Script</strong>
+                  <p style="color: var(--admin-text-muted); font-size: 0.78rem; margin: 0.2rem 0 0 0;">Automatically injects async <code>gtag.js</code> into public pages when Measurement ID is set.</p>
+                </div>
+              </label>
+            </div>
+
+            <div style="background: var(--admin-bg-surface); padding: 1rem; border-radius: 10px; border: 1px solid var(--admin-border-subtle);">
+              <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer;">
+                <input type="checkbox" name="analytics_ga4_exclude_admins" value="1" <?= ($settings['analytics_ga4_exclude_admins'] ?? '1') === '1' ? 'checked' : '' ?> style="accent-color: #38bdf8; width: 18px; height: 18px; margin-top: 2px;">
+                <div>
+                  <strong style="color: var(--admin-text-main); font-size: 0.9rem;">Exclude Logged-In Admins</strong>
+                  <p style="color: var(--admin-text-muted); font-size: 0.78rem; margin: 0.2rem 0 0 0;">Keeps your GA4 visitor metrics clean by skipping tracking while you are signed in as Admin.</p>
+                </div>
+              </label>
+            </div>
+
+            <div style="background: var(--admin-bg-surface); padding: 1rem; border-radius: 10px; border: 1px solid var(--admin-border-subtle);">
+              <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer;">
+                <input type="checkbox" name="analytics_ga4_track_events" value="1" <?= ($settings['analytics_ga4_track_events'] ?? '1') !== '0' ? 'checked' : '' ?> style="accent-color: #6366f1; width: 18px; height: 18px; margin-top: 2px;">
+                <div>
+                  <strong style="color: var(--admin-text-main); font-size: 0.9rem;">Track Custom Prompt &amp; UI Events</strong>
+                  <p style="color: var(--admin-text-muted); font-size: 0.78rem; margin: 0.2rem 0 0 0;">Sends <code>prompt_copy</code>, <code>prompt_mode_switch</code>, and <code>coming_soon_cta_click</code> events to GA4.</p>
+                </div>
+              </label>
+            </div>
+
+            <div style="background: var(--admin-bg-surface); padding: 1rem; border-radius: 10px; border: 1px solid var(--admin-border-subtle);">
+              <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer;">
+                <input type="checkbox" name="analytics_anonymize_ips" value="1" <?= ($settings['analytics_anonymize_ips'] ?? '1') === '1' ? 'checked' : '' ?> style="accent-color: #10b981; width: 18px; height: 18px; margin-top: 2px;">
+                <div>
+                  <strong style="color: var(--admin-text-main); font-size: 0.9rem;">GDPR Strict Mode: Anonymize IPs</strong>
+                  <p style="color: var(--admin-text-muted); font-size: 0.78rem; margin: 0.2rem 0 0 0;">Enables IP anonymization flags in GA4 and internal analytics telemetry.</p>
+                </div>
+              </label>
+            </div>
           </div>
         </div>
 

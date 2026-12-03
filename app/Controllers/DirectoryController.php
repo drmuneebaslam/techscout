@@ -129,6 +129,24 @@ class DirectoryController {
             }
         } catch (\Throwable $e) {}
 
+        $promptTypeCounts = ['text' => 0, 'image' => 0, 'total_copies' => 0];
+        try {
+            $cntRow = Database::fetch("
+                SELECT
+                    SUM(CASE WHEN p.prompt_type = 'image' THEN 1 ELSE 0 END) AS img_cnt,
+                    SUM(CASE WHEN p.prompt_type IS NULL OR p.prompt_type != 'image' THEN 1 ELSE 0 END) AS txt_cnt,
+                    COALESCE(SUM(p.copy_count), 0) AS total_copies
+                FROM contents c
+                LEFT JOIN prompts p ON p.content_id = c.id
+                WHERE c.content_type = 'prompt' AND c.status = 'published'
+            ");
+            $promptTypeCounts = [
+                'text' => (int)($cntRow['txt_cnt'] ?? 0),
+                'image' => (int)($cntRow['img_cnt'] ?? 0),
+                'total_copies' => (int)($cntRow['total_copies'] ?? 0),
+            ];
+        } catch (\Throwable $e) {}
+
         Response::view('directory/prompts', [
             'title' => ($categoryInfo ? $categoryInfo['name'] . ' — ' : '') . 'Engineering Prompt Library & Variable Injector | TechScout',
             'prompts' => $prompts,
@@ -140,7 +158,8 @@ class DirectoryController {
             'currentSearch' => $search,
             'currentModel' => $model,
             'activeTab' => $activeTab,
-            'adDirectUrl' => $adDirectUrl
+            'adDirectUrl' => $adDirectUrl,
+            'promptTypeCounts' => $promptTypeCounts
         ]);
     }
 
@@ -174,6 +193,24 @@ class DirectoryController {
             }
         } catch (\Throwable $e) {}
 
+        $promptTypeCounts = ['text' => 0, 'image' => 0, 'total_copies' => 0];
+        try {
+            $cntRow = Database::fetch("
+                SELECT
+                    SUM(CASE WHEN p.prompt_type = 'image' THEN 1 ELSE 0 END) AS img_cnt,
+                    SUM(CASE WHEN p.prompt_type IS NULL OR p.prompt_type != 'image' THEN 1 ELSE 0 END) AS txt_cnt,
+                    COALESCE(SUM(p.copy_count), 0) AS total_copies
+                FROM contents c
+                LEFT JOIN prompts p ON p.content_id = c.id
+                WHERE c.content_type = 'prompt' AND c.status = 'published'
+            ");
+            $promptTypeCounts = [
+                'text' => (int)($cntRow['txt_cnt'] ?? 0),
+                'image' => (int)($cntRow['img_cnt'] ?? 0),
+                'total_copies' => (int)($cntRow['total_copies'] ?? 0),
+            ];
+        } catch (\Throwable $e) {}
+
         Response::view('directory/prompts_images', [
             'title' => 'AI Image Prompts Sub-Directory & Visual Blueprints | TechScout',
             'prompts' => $prompts,
@@ -183,7 +220,8 @@ class DirectoryController {
             'currentSort' => $sort,
             'currentSearch' => $search,
             'currentModel' => $model,
-            'adDirectUrl' => $adDirectUrl
+            'adDirectUrl' => $adDirectUrl,
+            'promptTypeCounts' => $promptTypeCounts
         ]);
     }
 

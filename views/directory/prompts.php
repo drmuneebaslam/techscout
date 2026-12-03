@@ -2,7 +2,109 @@
 
 <?php
   $adUrl = $adDirectUrl ?? 'https://omg10.com/4/11737440';
+  $txtCount = (int)($promptTypeCounts['text'] ?? 0);
+  $imgCount = (int)($promptTypeCounts['image'] ?? 0);
+  $totalCopies = (int)($promptTypeCounts['total_copies'] ?? 0);
 ?>
+
+<style>
+  .ts-prompts-hero {
+    text-align: center;
+    margin-bottom: 2.25rem;
+    padding: 2.25rem 1.5rem 2rem 1.5rem;
+    border-radius: 20px;
+    background: var(--ts-bg-surface);
+    border: 1px solid var(--ts-border-main);
+    position: relative;
+    overflow: hidden;
+  }
+  [data-theme="light"] .ts-prompts-hero,
+  .theme-light .ts-prompts-hero {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    border-color: rgba(15, 23, 42, 0.08);
+    box-shadow: 0 12px 35px rgba(15, 23, 42, 0.05);
+  }
+  .ts-prompt-mode-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem;
+    border-radius: 9999px;
+    background: var(--ts-bg-surface-elevated);
+    border: 1px solid var(--ts-border-main);
+    margin-top: 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .ts-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 1.45rem;
+    border-radius: 9999px;
+    font-size: 0.92rem;
+    font-weight: 800;
+    text-decoration: none;
+    transition: all 0.2s ease;
+    color: var(--ts-text-secondary);
+    border: 1px solid transparent;
+  }
+  .ts-mode-btn:hover {
+    color: var(--ts-text-primary);
+    transform: translateY(-1px);
+  }
+  .ts-mode-btn.is-active-text {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    color: #ffffff;
+    box-shadow: 0 6px 20px rgba(14, 165, 233, 0.32);
+  }
+  .ts-mode-btn.is-image-cta {
+    background: rgba(236, 72, 153, 0.12);
+    color: #ec4899;
+    border-color: rgba(236, 72, 153, 0.38);
+  }
+  .ts-mode-btn.is-image-cta:hover {
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+    color: #ffffff;
+    border-color: transparent;
+    box-shadow: 0 6px 20px rgba(236, 72, 153, 0.32);
+  }
+  .ts-mode-count {
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 0.12rem 0.5rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .ts-mode-btn.is-image-cta .ts-mode-count {
+    background: rgba(236, 72, 153, 0.18);
+  }
+  .ts-prompts-subnav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    margin-top: 1rem;
+    flex-wrap: wrap;
+  }
+  .ts-prompts-stats-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin-top: 1.15rem;
+    padding: 0.45rem 1.1rem;
+    border-radius: 999px;
+    background: var(--ts-bg-surface-elevated);
+    border: 1px solid var(--ts-border-main);
+    font-size: 0.78rem;
+    color: var(--ts-text-secondary);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .ts-prompts-stats-bar strong {
+    color: var(--ts-text-primary);
+  }
+</style>
 
 <div class="container" style="padding-top: 2rem; margin-bottom: 5rem;">
   
@@ -29,53 +131,57 @@
     </div>
   <?php endif; ?>
 
-  <div style="text-align: center; margin-bottom: 2.25rem;">
-    <span class="ts-badge ts-badge-green" style="margin-bottom: 0.75rem;">AI Prompt Library</span>
-    <h1 style="font-size: clamp(2rem, 4vw, 2.75rem); margin-bottom: 0.5rem; font-weight: 800;">Prompts</h1>
-    <p style="color: var(--ts-text-secondary); max-width: 680px; margin: 0 auto; font-size: 1.05rem;">
-      Battle-tested system prompts for LLMs and state-of-the-art visual prompts for Midjourney, DALL-E 3, Flux.1, and Stable Diffusion.
+  <div class="ts-prompts-hero">
+    <span class="ts-badge ts-badge-green" style="margin-bottom: 0.75rem;">⚡ AI Prompt Library &bull; Live Now</span>
+    <h1 style="font-size: clamp(2rem, 4vw, 2.85rem); margin-bottom: 0.5rem; font-weight: 800; color: var(--ts-text-primary);">
+      <?= ($activeTab ?? 'text') === 'all' ? 'All AI Prompts' : 'Text &amp; LLM Prompts' ?>
+    </h1>
+    <p style="color: var(--ts-text-secondary); max-width: 680px; margin: 0 auto; font-size: 1.02rem; line-height: 1.6;">
+      Production-ready text, system, and coding prompts for ChatGPT, Claude, Gemini, and DeepSeek — or switch to our visual AI Image Prompts gallery.
     </p>
 
-    <!-- Top Primary Mode Tabs -->
-    <div style="display: inline-flex; background: var(--ts-bg-surface-elevated); padding: 0.35rem; border-radius: 30px; border: 1px solid var(--ts-border-main); margin-top: 1.5rem; gap: 0.35rem; flex-wrap: wrap; justify-content: center;">
-      <a href="<?= url('/prompts') ?>" class="ts-btn ts-btn-sm <?= ($activeTab ?? 'text') === 'text' ? 'ts-btn-primary' : 'ts-btn-ghost' ?>" style="border-radius: 24px; padding: 0.45rem 1.25rem; font-weight: 600; text-decoration: none;">
-        ⚡ LLM &amp; System Prompts
+    <!-- Primary 2-Type Prompt Switcher (Default: Text Prompts + Direct Button to Image Prompts) -->
+    <div class="ts-prompt-mode-switcher">
+      <a href="<?= url('/prompts') ?>"
+         onclick="if(window.tsTrackEvent){window.tsTrackEvent('prompt_mode_switch',{mode:'text'});}"
+         class="ts-mode-btn <?= ($activeTab ?? 'text') === 'text' ? 'is-active-text' : '' ?>">
+        <i data-lucide="terminal" style="width: 17px; height: 17px;"></i>
+        <span>Text Prompts</span>
+        <?php if ($txtCount > 0): ?><span class="ts-mode-count"><?= number_format($txtCount) ?></span><?php endif; ?>
       </a>
-      <a href="<?= url('/prompts/images') ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 24px; padding: 0.45rem 1.25rem; font-weight: 700; text-decoration: none; border-color: #ec4899; color: #ec4899;">
-        🎨 AI Image Prompts Gallery ↗
-      </a>
-      <a href="<?= url('/prompts/images/categories') ?>" class="ts-btn ts-btn-sm ts-btn-ghost" style="border-radius: 24px; padding: 0.45rem 1.25rem; font-weight: 700; text-decoration: none; color: #f43f5e;">
-        🖼️ Image Categories &amp; Counts
-      </a>
-      <a href="<?= url('/prompts/categories') ?>" class="ts-btn ts-btn-sm ts-btn-ghost" style="border-radius: 24px; padding: 0.45rem 1.25rem; font-weight: 600; text-decoration: none;">
-        📁 All Categories Hub
-      </a>
-      <a href="<?= url('/prompts?tab=all') ?>" class="ts-btn ts-btn-sm <?= ($activeTab ?? '') === 'all' ? 'ts-btn-primary' : 'ts-btn-ghost' ?>" style="border-radius: 24px; padding: 0.45rem 1.25rem; font-weight: 600; text-decoration: none;">
-        🌟 All Prompts
+
+      <a href="<?= url('/prompts/images') ?>"
+         onclick="if(window.tsTrackEvent){window.tsTrackEvent('prompt_mode_switch',{mode:'image'});}"
+         class="ts-mode-btn is-image-cta">
+        <i data-lucide="palette" style="width: 17px; height: 17px;"></i>
+        <span>AI Image Prompts</span>
+        <?php if ($imgCount > 0): ?><span class="ts-mode-count"><?= number_format($imgCount) ?></span><?php endif; ?>
+        <i data-lucide="arrow-up-right" style="width: 15px; height: 15px;"></i>
       </a>
     </div>
 
-    <!-- Weekly Prompt of the Week Voting Contest Spotlight -->
-    <div style="max-width: 820px; margin: 1.75rem auto 0 auto; background: linear-gradient(135deg, rgba(245,158,11,0.08) 0%, rgba(236,72,153,0.08) 100%); border: 1px solid rgba(245,158,11,0.3); border-radius: 14px; padding: 1.25rem 1.75rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; text-align: left;">
-      <div style="display: flex; align-items: center; gap: 1rem;">
-        <span style="font-size: 2rem;">🏆</span>
-        <div>
-          <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <span class="ts-badge ts-badge-gold" style="font-size: 0.7rem; font-weight: 800;">PROMPT OF THE WEEK CONTEST</span>
-            <span style="font-size: 0.75rem; color: #f59e0b; font-weight: 700;">Live Community Voting</span>
-          </div>
-          <div style="font-size: 0.95rem; font-weight: 700; color: var(--ts-text-primary); margin-top: 0.2rem;">
-            Autonomous Multi-Agent RAG Orchestrator (DeepSeek-R1 + LangChain)
-          </div>
-          <div style="font-size: 0.78rem; color: var(--ts-text-secondary);">
-            Curated by <strong>@alexdev</strong> &bull; 1,420 Upvotes &bull; Spotlight creator badge awarded
-          </div>
-        </div>
-      </div>
-      <a href="<?= url('/prompts/images') ?>" class="ts-btn ts-btn-primary ts-btn-sm" style="font-size: 0.8rem; padding: 0.4rem 1rem;">
-        Vote &amp; Explore ↗
+    <!-- Secondary Quick Navigation Pills -->
+    <div class="ts-prompts-subnav">
+      <a href="<?= url('/prompts/categories') ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 999px; font-size: 0.8rem;">
+        📁 Text &amp; Prompt Categories
+      </a>
+      <a href="<?= url('/prompts/images/categories') ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 999px; font-size: 0.8rem;">
+        🖼️ Image Prompt Categories
+      </a>
+      <a href="<?= url('/prompts?tab=all') ?>" class="ts-btn ts-btn-sm <?= ($activeTab ?? '') === 'all' ? 'ts-btn-primary' : 'ts-btn-outline' ?>" style="border-radius: 999px; font-size: 0.8rem;">
+        🌟 View All Combined
       </a>
     </div>
+
+    <?php if ($txtCount > 0 || $imgCount > 0): ?>
+      <div class="ts-prompts-stats-bar">
+        <span>📝 <strong><?= number_format($txtCount) ?></strong> Text Prompts</span>
+        <span>&bull;</span>
+        <span>🎨 <strong><?= number_format($imgCount) ?></strong> Image Prompts</span>
+        <span>&bull;</span>
+        <span>⚡ <strong><?= number_format($totalCopies) ?></strong> Total Copies</span>
+      </div>
+    <?php endif; ?>
   </div>
 
   <?php if (($activeTab ?? '') === 'image'): ?>

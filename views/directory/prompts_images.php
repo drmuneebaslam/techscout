@@ -4,7 +4,89 @@
   $adUrl = $adDirectUrl ?? 'https://omg10.com/4/11737440';
   $activeCat = $currentCategory ?? '';
   $activeEngine = $currentModel ?? '';
+  $txtCount = (int)($promptTypeCounts['text'] ?? 0);
+  $imgCount = (int)($promptTypeCounts['image'] ?? 0);
+  $totalCopies = (int)($promptTypeCounts['total_copies'] ?? 0);
 ?>
+
+<style>
+  .ts-img-prompts-hero {
+    text-align: center;
+    margin-bottom: 2rem;
+    padding: 2.25rem 1.5rem 2rem 1.5rem;
+    border-radius: 20px;
+    background: var(--ts-bg-surface);
+    border: 1px solid var(--ts-border-main);
+  }
+  [data-theme="light"] .ts-img-prompts-hero,
+  .theme-light .ts-img-prompts-hero {
+    background: linear-gradient(180deg, #ffffff 0%, #fdf2f8 100%);
+    border-color: rgba(236, 72, 153, 0.16);
+    box-shadow: 0 12px 35px rgba(15, 23, 42, 0.05);
+  }
+  .ts-prompt-mode-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem;
+    border-radius: 9999px;
+    background: var(--ts-bg-surface-elevated);
+    border: 1px solid var(--ts-border-main);
+    margin-top: 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .ts-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 1.45rem;
+    border-radius: 9999px;
+    font-size: 0.92rem;
+    font-weight: 800;
+    text-decoration: none;
+    transition: all 0.2s ease;
+    color: var(--ts-text-secondary);
+    border: 1px solid transparent;
+  }
+  .ts-mode-btn:hover {
+    color: var(--ts-text-primary);
+    transform: translateY(-1px);
+  }
+  .ts-mode-btn.is-text-cta {
+    background: rgba(14, 165, 233, 0.12);
+    color: var(--ts-primary);
+    border-color: rgba(14, 165, 233, 0.35);
+  }
+  .ts-mode-btn.is-text-cta:hover {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    color: #ffffff;
+    border-color: transparent;
+  }
+  .ts-mode-btn.is-active-image {
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+    color: #ffffff;
+    box-shadow: 0 6px 20px rgba(236, 72, 153, 0.35);
+  }
+  .ts-mode-count {
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 0.12rem 0.5rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .ts-mode-btn.is-text-cta .ts-mode-count {
+    background: rgba(14, 165, 233, 0.16);
+  }
+  .ts-prompts-subnav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    margin-top: 1rem;
+    flex-wrap: wrap;
+  }
+</style>
 
 <div class="container" style="padding-top: 2rem; margin-bottom: 5rem;">
   
@@ -12,7 +94,7 @@
   <div style="font-size: 0.85rem; color: var(--ts-text-muted); margin-bottom: 1.25rem; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
     <a href="<?= url('/prompts') ?>" style="color: var(--ts-text-secondary); text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;" class="ts-breadcrumb-link">
       <i data-lucide="terminal" style="width: 14px; height: 14px; color: var(--ts-primary);"></i>
-      <span>Prompts Hub</span>
+      <span>Text Prompts</span>
     </a>
     <span>&rsaquo;</span>
     <a href="<?= url('/prompts/images') ?>" style="color: #ec4899; text-decoration: none; font-weight: 600;" class="ts-breadcrumb-link">
@@ -25,32 +107,44 @@
   </div>
 
   <!-- Header Banner -->
-  <div style="text-align: center; margin-bottom: 2.25rem;">
-    <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(236,72,153,0.1); border: 1px solid rgba(236,72,153,0.3); padding: 0.35rem 0.95rem; border-radius: 20px; margin-bottom: 0.75rem;">
+  <div class="ts-img-prompts-hero">
+    <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(236,72,153,0.12); border: 1px solid rgba(236,72,153,0.3); padding: 0.35rem 0.95rem; border-radius: 20px; margin-bottom: 0.75rem;">
       <span style="font-size: 1rem;">🎨</span>
       <span style="font-size: 0.8rem; font-weight: 800; color: #ec4899; text-transform: uppercase; letter-spacing: 0.05em;">AI Image Prompts &amp; Visual Blueprints</span>
     </div>
     
-    <h1 style="font-size: clamp(2rem, 4vw, 2.85rem); font-weight: 900; margin-bottom: 0.5rem; letter-spacing: -0.02em;">
+    <h1 style="font-size: clamp(2rem, 4vw, 2.85rem); font-weight: 900; margin-bottom: 0.5rem; letter-spacing: -0.02em; color: var(--ts-text-primary);">
       Visual Generation Image Gallery
     </h1>
     <p style="color: var(--ts-text-secondary); max-width: 680px; margin: 0 auto; font-size: 1.02rem; line-height: 1.6;">
       Click any image showcase to open the complete blueprint, customize variables, and deploy high-fidelity prompts to Midjourney, Flux.1, DALL-E 3, and SDXL.
     </p>
 
-    <!-- Sub-Directory Navigation Switcher -->
-    <div style="display: inline-flex; background: var(--ts-bg-surface-elevated); padding: 0.35rem; border-radius: 30px; border: 1px solid var(--ts-border-main); margin-top: 1.5rem; gap: 0.35rem; flex-wrap: wrap; justify-content: center;">
-      <a href="<?= url('/prompts') ?>" class="ts-btn ts-btn-sm ts-btn-ghost" style="border-radius: 24px; padding: 0.45rem 1.2rem; font-weight: 600; text-decoration: none;">
-        ⚡ LLM &amp; System Prompts
+    <!-- Primary 2-Type Prompt Switcher -->
+    <div class="ts-prompt-mode-switcher">
+      <a href="<?= url('/prompts') ?>"
+         onclick="if(window.tsTrackEvent){window.tsTrackEvent('prompt_mode_switch',{mode:'text'});}"
+         class="ts-mode-btn is-text-cta">
+        <i data-lucide="terminal" style="width: 17px; height: 17px;"></i>
+        <span>Text Prompts</span>
+        <?php if ($txtCount > 0): ?><span class="ts-mode-count"><?= number_format($txtCount) ?></span><?php endif; ?>
       </a>
-      <a href="<?= url('/prompts/images') ?>" class="ts-btn ts-btn-sm ts-btn-primary" style="border-radius: 24px; padding: 0.45rem 1.2rem; font-weight: 700; text-decoration: none; background: linear-gradient(135deg, #ec4899, #8b5cf6); box-shadow: 0 4px 15px rgba(236,72,153,0.35);">
-        🎨 AI Image Prompts Gallery
+
+      <a href="<?= url('/prompts/images') ?>"
+         onclick="if(window.tsTrackEvent){window.tsTrackEvent('prompt_mode_switch',{mode:'image'});}"
+         class="ts-mode-btn is-active-image">
+        <i data-lucide="palette" style="width: 17px; height: 17px;"></i>
+        <span>AI Image Prompts</span>
+        <?php if ($imgCount > 0): ?><span class="ts-mode-count"><?= number_format($imgCount) ?></span><?php endif; ?>
       </a>
-      <a href="<?= url('/prompts/images/categories') ?>" class="ts-btn ts-btn-sm ts-btn-ghost" style="border-radius: 24px; padding: 0.45rem 1.2rem; font-weight: 700; text-decoration: none; color: #ec4899;">
+    </div>
+
+    <div class="ts-prompts-subnav">
+      <a href="<?= url('/prompts/images/categories') ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 999px; font-size: 0.8rem;">
         📁 Image Categories &amp; Counts
       </a>
-      <a href="<?= url('/prompts/categories') ?>" class="ts-btn ts-btn-sm ts-btn-ghost" style="border-radius: 24px; padding: 0.45rem 1.2rem; font-weight: 600; text-decoration: none;">
-        📚 All Prompt Taxonomies
+      <a href="<?= url('/prompts/categories') ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 999px; font-size: 0.8rem;">
+        📚 All Prompt Categories
       </a>
     </div>
   </div>

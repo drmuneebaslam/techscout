@@ -1039,9 +1039,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 copyFallback(textToCopy);
             }
 
-            // 6. Send background telemetry
+            // 6. Send background telemetry & GA4 custom event
             if (promptId) {
                 fetch('<?= url('/api/v1/prompts/') ?>' + promptId + '/copy', { method: 'POST' }).catch(() => {});
+                if (typeof window.tsTrackEvent === 'function') {
+                    window.tsTrackEvent('prompt_copy', { prompt_id: promptId, prompt_title: <?= json_encode($prompt['title'] ?? '') ?>, prompt_type: <?= json_encode($prompt['prompt_type'] ?? 'text') ?> });
+                }
             }
         });
     }

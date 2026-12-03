@@ -6,8 +6,10 @@ use Throwable;
 
 class ErrorLogger {
     private static bool $isRegistered = false;
-    private static bool $schemaChecked = false;
     private static bool $isLogging = false;
+    private static array $loggedSignatures = [];
+    private const MAX_LOGS_PER_REQUEST = 10;
+    private static int $requestLogCount = 0;
 
     public static function register(): void {
         if (self::$isRegistered) return;
@@ -31,22 +33,44 @@ class ErrorLogger {
             @error_log("[SystemErrorLogger Reentrant] {$type}: {$message}");
             return;
         }
+        if (self::$requestLogCount >= self::MAX_LOGS_PER_REQUEST) {
+            return;
+        }
+
+        $normalizedType = trim($type) ?: 'SYSTEM_ERROR';
+        $sigKey = md5($normalizedType . '|' . ($file ?? '') . '|' . ($line ?? 0) . '|' . substr($message, 0, 180));
+        if (isset(self::$loggedSignatures[$sigKey])) {
+            return;
+        }
+        self::$loggedSignatures[$sigKey] = true;
+        self::$requestLogCount++;
         self::$isLogging = true;
 
         try {
             $pdo = Database::getConnection();
             if (!$pdo) return;
 
-            $normalizedType = trim($type);
-            if (empty($normalizedType)) {
-                $normalizedType = 'SYSTEM_ERROR';
-            }
+            // Short-window flood protection: skip inserting identical error signature logged within the last 60s
+            try {
+                $dupStmt = $pdo->prepare("
+                    SELECT id FROM `system_error_logs`
+                    WHERE `error_type` = ? AND `file` <=> ? AND `line` <=> ? AND LEFT(`message`, 180) = ?
+                      AND `created_at` >= DATE_SUB(NOW(), INTERVAL 60 SECOND)
+                    LIMIT 1
+                ");
+                $dupStmt->execute([$normalizedType, $file, $line, substr($message, 0, 180)]);
+                if ($dupStmt->fetchColumn()) {
+                    return;
+                }
+            } catch (Throwable $dupEx) {}
 
-            self::ensureTableSchema($pdo);
-
-            $uri = $_SERVER['REQUEST_URI'] ?? (PHP_SAPI === 'cli' ? 'CLI Command' : '/');
-            $method = $_SERVER['REQUEST_METHOD'] ?? (PHP_SAPI === 'cli' ? 'CLI' : 'GET');
+            $uri = mb_substr((string)($_SERVER['REQUEST_URI'] ?? (PHP_SAPI === 'cli' ? 'CLI Command' : '/')), 0, 250);
+            $method = substr((string)($_SERVER['REQUEST_METHOD'] ?? (PHP_SAPI === 'cli' ? 'CLI' : 'GET')), 0, 10);
             $ip = self::getClientIp();
+
+            if ($trace !== null && strlen($trace) > 4000) {
+                $trace = substr($trace, 0, 4000) . "\n...[truncated]";
+            }
 
             $userId = null;
             if (class_exists('\\App\\Core\\Session')) {
@@ -73,8 +97,8 @@ class ErrorLogger {
                 ");
                 $stmt->execute([
                     $normalizedType,
-                    $message,
-                    $file,
+                    mb_substr($message, 0, 2000),
+                    $file ? mb_substr($file, 0, 250) : null,
                     $line,
                     $trace,
                     $uri,
@@ -89,40 +113,7 @@ class ErrorLogger {
                     date('Y-m-d H:i:s')
                 ]);
             } catch (Throwable $dbEx) {
-                // If table doesn't have new columns yet, execute emergency alter and retry
-                if (str_contains($dbEx->getMessage(), '1054') || str_contains($dbEx->getMessage(), 'Unknown column')) {
-                    self::runEmergencyMigration($pdo);
-                    try {
-                        $stmt = $pdo->prepare("
-                            INSERT INTO `system_error_logs` (
-                                `error_type`, `message`, `file`, `line`, `stack_trace`, 
-                                `request_uri`, `request_method`, `request_data`, `request_headers`, 
-                                `user_id`, `user_details`, `ip_address`, `location_details`, 
-                                `device_details`, `created_at`
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ");
-                        $stmt->execute([
-                            $normalizedType,
-                            $message,
-                            $file,
-                            $line,
-                            $trace,
-                            $uri,
-                            $method,
-                            $requestDataJson,
-                            $requestHeadersJson,
-                            $userId,
-                            $userDetailsJson,
-                            $ip,
-                            $locationDetailsJson,
-                            $deviceDetailsJson,
-                            date('Y-m-d H:i:s')
-                        ]);
-                        return;
-                    } catch (Throwable $dbEx2) {}
-                }
-
-                // Fallback to minimal insert
+                // Fallback to minimal insert without executing runtime DDL (MISTAKE-01)
                 try {
                     $stmtLegacy = $pdo->prepare("
                         INSERT INTO `system_error_logs` (
@@ -130,7 +121,7 @@ class ErrorLogger {
                             `request_uri`, `request_method`, `user_id`, `ip_address`, `created_at`
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ");
-                    $stmtLegacy->execute([$normalizedType, $message, $file, $line, $trace, $uri, $method, $userId, $ip, date('Y-m-d H:i:s')]);
+                    $stmtLegacy->execute([$normalizedType, mb_substr($message, 0, 2000), $file ? mb_substr($file, 0, 250) : null, $line, $trace, $uri, $method, $userId, $ip, date('Y-m-d H:i:s')]);
                 } catch (Throwable $innerEx) {
                     @error_log("[SystemErrorLogger Fallback] " . $normalizedType . ": " . $message);
                 }
@@ -222,7 +213,7 @@ class ErrorLogger {
             $data['context_extra'] = self::maskSensitiveData($extra);
         }
 
-        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) ?: '{}';
+        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
     }
 
     /**
@@ -284,7 +275,7 @@ class ErrorLogger {
             }
         }
 
-        return json_encode($maskedHeaders, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) ?: '{}';
+        return json_encode($maskedHeaders, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
     }
 
     /**

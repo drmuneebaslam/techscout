@@ -112,6 +112,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (promptId) {
           fetch(`${baseUrl}/api/v1/prompts/${promptId}/copy`, { method: 'POST' });
+          if (typeof window.tsTrackEvent === 'function') {
+            window.tsTrackEvent('prompt_copy', { prompt_id: promptId });
+          }
         }
       } catch (err) {
         showToast('Failed to copy to clipboard', 'error');

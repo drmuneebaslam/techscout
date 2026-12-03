@@ -575,6 +575,8 @@ $router->post('/admin/legal-pages/save', [AdminController::class, 'saveLegalPage
 $router->get('/admin/feature-flags', [AdminController::class, 'featureFlags'], ['admin']);
 $router->post('/admin/feature-flags/save', [AdminController::class, 'saveFeatureFlags'], ['admin']);
 $router->post('/admin/feature-flags/toggle', [AdminController::class, 'toggleFeatureFlag'], ['admin']);
+$router->post('/admin/feature-flags/preset', [AdminController::class, 'applyPublicSectionPreset'], ['admin']);
+$router->post('/admin/feature-flags/coming-soon-settings', [AdminController::class, 'saveComingSoonSettings'], ['admin']);
 
 // Outbound Webhooks & Integrations
 $router->get('/admin/webhooks', [AdminController::class, 'webhooks'], ['admin']);
@@ -650,8 +652,13 @@ $router->post('/admin/db-manager/apply-index', [AdminController::class, 'applyIn
 // System Error Logs, Crash Forensics & Real-time Diagnostics
 $router->get('/admin/system-logs', [AdminController::class, 'systemLogs'], ['admin']);
 $router->get('/admin/error-logs', [AdminController::class, 'systemLogs'], ['admin']);
+$router->get('/admin/system-logs/export', [AdminController::class, 'exportSystemLogs'], ['admin']);
 $router->post('/admin/system-logs/resolve/{id}', [AdminController::class, 'resolveSystemLog'], ['admin']);
 $router->post('/admin/system-logs/resolve-all', [AdminController::class, 'resolveAllSystemLogs'], ['admin']);
+$router->post('/admin/system-logs/bulk-resolve', [AdminController::class, 'bulkResolveSystemLogs'], ['admin']);
+$router->post('/admin/system-logs/bulk-delete', [AdminController::class, 'bulkDeleteSystemLogs'], ['admin']);
+$router->post('/admin/system-logs/delete-signature', [AdminController::class, 'deleteSystemLogSignature'], ['admin']);
+$router->post('/admin/system-logs/purge', [AdminController::class, 'purgeSystemLogs'], ['admin']);
 $router->post('/admin/system-logs/delete/{id}', [AdminController::class, 'deleteSystemLog'], ['admin']);
 $router->post('/admin/system-logs/clear', [AdminController::class, 'clearSystemLogs'], ['admin']);
 
@@ -996,6 +1003,8 @@ $router->post('/user/sessions/terminate-others', [AuthController::class, 'termin
 $router->get('/admin/visitors', [AdminController::class, 'visitorsHub'], ['admin']);
 $router->get('/admin/visitors/stream', [AdminController::class, 'visitorsLiveStream'], ['admin']);
 $router->get('/admin/visitors/export', [AdminController::class, 'exportVisitorLogsCsv'], ['admin']);
+$router->post('/admin/visitors/bulk-delete', [AdminController::class, 'bulkDeleteVisitorLogs'], ['admin']);
+$router->post('/admin/visitors/delete/{id}', [AdminController::class, 'deleteVisitorLog'], ['admin']);
 $router->post('/admin/visitors/purge', [AdminController::class, 'purgeVisitorLogs'], ['admin']);
 $router->post('/admin/visitors/block-ip', [AdminController::class, 'blockVisitorIp'], ['admin']);
 
@@ -1084,7 +1093,7 @@ try {
         ]);
         exit;
     } elseif ($isReadOnly && $method === 'POST' && !$isAdmin && !$isAdminPath && !$hasBypass) {
-        if (str_starts_with($uri, '/api/')) {
+        if (str_starts_with($path, '/api/')) {
             \App\Core\Response::json(['success' => false, 'message' => 'Platform is currently in Read-Only Maintenance Mode. Write actions are temporarily suspended.'], 423);
             exit;
         } else {
@@ -1094,6 +1103,9 @@ try {
         }
     }
 } catch (\Throwable $e) {}
+
+// Public Section Launch Gate (Coming Soon with Go to Prompts CTA for disabled public sections)
+\App\Core\SectionGate::enforce($request);
 
 // Strict Rate-Limiting Engine on Public APIs and Search [TS-SEC-010]
 try {

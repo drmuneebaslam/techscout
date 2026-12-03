@@ -127,6 +127,48 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
   <?php if (!empty($siteSettings['ad_header_code'])): ?>
     <?= $siteSettings['ad_header_code'] ?>
   <?php endif; ?>
+
+  <?php
+    // Google Analytics 4 (GA4) & Plausible Integration
+    $ga4Id = trim((string)($siteSettings['analytics_ga4_id'] ?? ''));
+    $ga4Enabled = ($siteSettings['analytics_ga4_enabled'] ?? '1') !== '0';
+    $ga4ExcludeAdmins = ($siteSettings['analytics_ga4_exclude_admins'] ?? '1') === '1';
+    $ga4TrackEvents = ($siteSettings['analytics_ga4_track_events'] ?? '1') !== '0';
+    $ga4AnonIp = ($siteSettings['analytics_anonymize_ips'] ?? '1') === '1';
+    $isValidGa4 = $ga4Id !== '' && preg_match('/^(G|GT|AW|DC)-[A-Z0-9]+$/i', $ga4Id);
+    $shouldLoadGa4 = $ga4Enabled && $isValidGa4 && !($ga4ExcludeAdmins && Auth::isAdmin());
+    $plausibleDomain = trim((string)($siteSettings['analytics_plausible_domain'] ?? ''));
+  ?>
+  <?php if ($shouldLoadGa4): ?>
+    <!-- Google Analytics 4 (GA4) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=<?= htmlspecialchars($ga4Id, ENT_QUOTES, 'UTF-8') ?>"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', <?= json_encode($ga4Id) ?>, {
+        anonymize_ip: <?= $ga4AnonIp ? 'true' : 'false' ?>,
+        send_page_view: true
+      });
+      window.TS_GA4_ACTIVE = true;
+      window.TS_GA4_TRACK_EVENTS = <?= $ga4TrackEvents ? 'true' : 'false' ?>;
+    </script>
+  <?php endif; ?>
+  <?php if ($plausibleDomain !== '' && !($ga4ExcludeAdmins && Auth::isAdmin())): ?>
+    <script defer data-domain="<?= htmlspecialchars($plausibleDomain, ENT_QUOTES, 'UTF-8') ?>" src="https://plausible.io/js/script.js"></script>
+  <?php endif; ?>
+  <script>
+    window.tsTrackEvent = function(eventName, params) {
+      try {
+        if (window.TS_GA4_ACTIVE && window.TS_GA4_TRACK_EVENTS && typeof window.gtag === 'function') {
+          window.gtag('event', eventName, params || {});
+        }
+        if (typeof window.plausible === 'function') {
+          window.plausible(eventName, { props: params || {} });
+        }
+      } catch (e) {}
+    };
+  </script>
   
   <!-- Modern Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -179,6 +221,44 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
       background: #fee2e2;
       color: #991b1b;
       border-bottom: 1px solid rgba(239, 68, 68, 0.2);
+    }
+    .ts-nav-soon-pill {
+      font-size: 0.56rem !important;
+      padding: 0.06rem 0.35rem !important;
+      margin-left: 0.3rem;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 800;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--ts-text-tertiary);
+      border: 1px solid var(--ts-border-main);
+    }
+    .ts-nav-coming-soon {
+      opacity: 0.82;
+    }
+    .ts-nav-coming-soon:hover {
+      opacity: 1;
+    }
+    .ts-mobile-soon-pill {
+      margin-left: auto;
+      font-size: 0.62rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--ts-text-tertiary);
+    }
+    .ts-mobile-live-pill {
+      margin-left: auto;
+      font-size: 0.62rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #10b981;
     }
   </style>
   <!-- Frontend Telemetry: JS Error Logging -->
@@ -331,15 +411,7 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
           ];
       }
 
-      $isNavVisible = function($url) use ($activeFlags) {
-          $trimmed = trim($url, '/');
-          if ($trimmed === 'tools' && isset($activeFlags['enable_ai_tools']) && !$activeFlags['enable_ai_tools']) return false;
-          if ($trimmed === 'prompts' && isset($activeFlags['enable_prompts']) && !$activeFlags['enable_prompts']) return false;
-          if ($trimmed === 'gpts' && isset($activeFlags['enable_gpts']) && !$activeFlags['enable_gpts']) return false;
-          if ($trimmed === 'campaigns' && isset($activeFlags['enable_challenges']) && !$activeFlags['enable_challenges']) return false;
-          if ($trimmed === 'jobs' && isset($activeFlags['enable_jobs']) && !$activeFlags['enable_jobs']) return false;
-          return true;
-      };
+      $showSoonBadges = ($siteSettings['coming_soon_show_nav_badges'] ?? '1') !== '0';
       ?>
       <ul class="ts-nav-links">
         <?php foreach ($dynamicNavItems as $nav): ?>
@@ -348,14 +420,17 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
             $navRawUrl = trim((string)($nav['url'] ?? ''));
             if (strcasecmp($navLabel, 'topics') === 0 || strcasecmp($navLabel, 'topic') === 0) continue;
             if (trim($navRawUrl, '/') === 'topics' || str_contains($navRawUrl, '/topics')) continue;
-            if (!$isNavVisible($nav['url'])) continue;
+            $isSectionLive = \App\Core\SectionGate::isUrlEnabled($navRawUrl);
+            if (!$isSectionLive && !$showSoonBadges) continue;
             $navUrl = str_starts_with($nav['url'], 'http') ? $nav['url'] : url($nav['url']); 
             $isActive = $isNavActive($nav['url']);
           ?>
           <li>
-            <a href="<?= htmlspecialchars($navUrl) ?>" target="<?= htmlspecialchars($nav['target'] ?? '_self') ?>" class="<?= $isActive ? 'active' : '' ?>">
+            <a href="<?= htmlspecialchars($navUrl) ?>" target="<?= htmlspecialchars($nav['target'] ?? '_self') ?>" class="<?= $isActive ? 'active' : '' ?> <?= !$isSectionLive ? 'ts-nav-coming-soon' : '' ?>">
               <?= htmlspecialchars($nav['label']) ?>
-              <?php if (!empty($nav['badge_text'])): ?>
+              <?php if (!$isSectionLive): ?>
+                <span class="ts-badge ts-nav-soon-pill">Soon</span>
+              <?php elseif (!empty($nav['badge_text'])): ?>
                 <span class="ts-badge ts-badge-<?= htmlspecialchars($nav['badge_color'] ?? 'cyan') ?>" style="font-size:0.6rem; padding:0.05rem 0.35rem; margin-left:0.25rem;">
                   <?= htmlspecialchars($nav['badge_text']) ?>
                 </span>
@@ -610,34 +685,30 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
     <!-- Mobile Nav Links -->
     <nav class="mobile-drawer-nav">
       <div class="mobile-nav-section-title">Explore Intelligence</div>
-      <a href="<?= url('/') ?>" class="mobile-nav-link">
-        <i data-lucide="home"></i>
-        <span>Home Hub</span>
-      </a>
-      <a href="<?= url('/blog') ?>" class="mobile-nav-link">
-        <i data-lucide="file-text"></i>
-        <span>Technical Articles</span>
-      </a>
-      <a href="<?= url('/categories') ?>" class="mobile-nav-link">
-        <i data-lucide="layers"></i>
-        <span>Categories &amp; Subcategories</span>
-      </a>
-      <a href="<?= url('/tools') ?>" class="mobile-nav-link">
-        <i data-lucide="cpu"></i>
-        <span>AI Tools & Radar</span>
-      </a>
-      <a href="<?= url('/prompts') ?>" class="mobile-nav-link">
-        <i data-lucide="terminal"></i>
-        <span>Prompts</span>
-      </a>
-      <a href="<?= url('/gpts') ?>" class="mobile-nav-link">
-        <i data-lucide="bot"></i>
-        <span>Custom GPT Agents</span>
-      </a>
-      <a href="<?= url('/campaigns') ?>" class="mobile-nav-link">
-        <i data-lucide="flag"></i>
-        <span>Developer Challenges</span>
-      </a>
+      <?php
+        $mobileNavLinks = [
+          ['url' => '/prompts', 'icon' => 'terminal', 'label' => 'Text Prompts'],
+          ['url' => '/prompts/images', 'icon' => 'palette', 'label' => 'AI Image Prompts'],
+          ['url' => '/', 'icon' => 'home', 'label' => 'Home Hub'],
+          ['url' => '/blog', 'icon' => 'file-text', 'label' => 'Technical Articles'],
+          ['url' => '/categories', 'icon' => 'layers', 'label' => 'Categories & Subcategories'],
+          ['url' => '/tools', 'icon' => 'cpu', 'label' => 'AI Tools & Radar'],
+          ['url' => '/gpts', 'icon' => 'bot', 'label' => 'Custom GPT Agents'],
+          ['url' => '/campaigns', 'icon' => 'flag', 'label' => 'Developer Challenges'],
+        ];
+        foreach ($mobileNavLinks as $mNav):
+          $mLive = \App\Core\SectionGate::isUrlEnabled($mNav['url']);
+      ?>
+        <a href="<?= url($mNav['url']) ?>" class="mobile-nav-link">
+          <i data-lucide="<?= $mNav['icon'] ?>"></i>
+          <span><?= htmlspecialchars($mNav['label']) ?></span>
+          <?php if ($mLive && str_starts_with($mNav['url'], '/prompts')): ?>
+            <span class="ts-mobile-live-pill">LIVE</span>
+          <?php elseif (!$mLive): ?>
+            <span class="ts-mobile-soon-pill">Soon</span>
+          <?php endif; ?>
+        </a>
+      <?php endforeach; ?>
 
       <div class="mobile-nav-section-title" style="margin-top: 1.5rem;">User & Workspace</div>
       <?php if ($user): ?>
