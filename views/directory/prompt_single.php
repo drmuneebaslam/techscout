@@ -467,39 +467,458 @@ try {
       </div>
     </div>
 
-    <!-- PANE 1: Generated Prompt with Half-Visible Teaser & Direct Ad Trigger -->
-    <div id="pane-blueprint" class="ts-card" style="margin-bottom: 2.25rem; border-radius: 16px; border: 1px solid var(--ts-border-main); background: var(--ts-bg-surface); padding: 1.75rem; position: relative;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
-        <div style="display: flex; align-items: center; gap: 0.6rem;">
-          <span style="font-family: var(--ts-font-mono); font-size: 0.8rem; font-weight: 700; color: #818cf8; background: rgba(99,102,241,0.12); padding: 0.2rem 0.55rem; border-radius: 6px;">
-            PROMPT OUTPUT
-          </span>
-          <h3 style="font-size: 1.15rem; margin: 0; color: var(--ts-text-primary);">Configured Prompt Script</h3>
+    <!-- PANE 1: Premium Dual-Theme Prompt Vault (Partial Blur, Anti-Copy & 1-Click Ad + Copy) -->
+    <?php
+      $rawPromptText = trim((string)($prompt['prompt_template'] ?? ''));
+      $promptWordCount = str_word_count($rawPromptText);
+      $promptCharCount = mb_strlen($rawPromptText);
+
+      // Clean initial PHP split (~38% visible teaser, ~62% blurred locked remainder)
+      $visiblePreviewText = $rawPromptText;
+      $lockedHiddenText = '';
+      if ($promptCharCount > 80) {
+          $splitTarget = (int)max(90, min(260, round($promptCharCount * 0.38)));
+          $spacePos = mb_strpos($rawPromptText, ' ', $splitTarget);
+          $splitAt = ($spacePos !== false && $spacePos < $promptCharCount - 20) ? $spacePos : $splitTarget;
+          $visiblePreviewText = rtrim(mb_substr($rawPromptText, 0, $splitAt));
+          $lockedHiddenText = ltrim(mb_substr($rawPromptText, $splitAt));
+      }
+      $hiddenPct = ($promptCharCount > 0 && $lockedHiddenText !== '')
+          ? max(10, min(85, (int)round((mb_strlen($lockedHiddenText) / $promptCharCount) * 100)))
+          : 0;
+    ?>
+    <style>
+      .ts-prompt-vault-card {
+        margin-bottom: 2.25rem;
+        border-radius: 20px;
+        border: 1px solid rgba(99, 102, 241, 0.28);
+        background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.12), transparent 55%),
+                    radial-gradient(circle at bottom left, rgba(6, 182, 212, 0.08), transparent 50%),
+                    #0b1120;
+        box-shadow: 0 20px 50px rgba(2, 6, 23, 0.45);
+        overflow: hidden;
+        position: relative;
+      }
+      .ts-vault-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding: 1rem 1.45rem;
+        background: rgba(15, 23, 42, 0.72);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      }
+      .ts-vault-title-group {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .ts-vault-emblem {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, rgba(99, 102, 241, 0.25), rgba(6, 182, 212, 0.25));
+        border: 1px solid rgba(99, 102, 241, 0.35);
+        color: #38bdf8;
+        flex-shrink: 0;
+      }
+      .ts-vault-heading {
+        margin: 0;
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.08rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.2;
+      }
+      .ts-vault-sub {
+        font-size: 0.74rem;
+        color: #94a3b8;
+        margin-top: 0.12rem;
+      }
+      .ts-vault-meta-pills {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      .ts-vault-stat-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.28rem 0.68rem;
+        border-radius: 9999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        font-family: var(--ts-font-mono);
+        background: rgba(148, 163, 184, 0.1);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .ts-vault-lock-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.28rem 0.72rem;
+        border-radius: 9999px;
+        font-size: 0.72rem;
+        font-weight: 800;
+        background: rgba(245, 158, 11, 0.14);
+        color: #fbbf24;
+        border: 1px solid rgba(245, 158, 11, 0.32);
+        transition: all 0.25s ease;
+      }
+      .ts-vault-lock-chip.is-unlocked {
+        background: rgba(16, 185, 129, 0.15);
+        color: #34d399;
+        border-color: rgba(16, 185, 129, 0.35);
+      }
+
+      /* Protected Anti-Copy Stage */
+      .ts-vault-body {
+        padding: 1.35rem 1.45rem 1.6rem 1.45rem;
+      }
+      .ts-vault-stage {
+        position: relative;
+        border-radius: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        background: rgba(6, 10, 20, 0.85);
+        padding: 1.35rem 1.45rem;
+        overflow: hidden;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        -moz-user-select: none !important;
+        -ms-user-select: none !important;
+        -webkit-touch-callout: none !important;
+        cursor: default;
+        transition: border-color 0.3s ease;
+      }
+      .ts-vault-stage * {
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        -moz-user-select: none !important;
+        -ms-user-select: none !important;
+      }
+      .ts-vault-stage.is-unlocked {
+        border-color: rgba(16, 185, 129, 0.35);
+      }
+      .ts-vault-text-flow {
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+        line-height: 1.78;
+        font-size: <?= $isImageEngine ? '0.97rem' : '0.89rem' ?>;
+        font-family: <?= $isImageEngine ? "'Inter', system-ui, -apple-system, sans-serif" : "var(--ts-font-mono)" ?>;
+        color: #e2e8f0;
+      }
+      .ts-vault-locked-wrap {
+        position: relative;
+        display: inline;
+      }
+      .ts-vault-locked-text {
+        filter: blur(6.5px);
+        opacity: 0.42;
+        pointer-events: none;
+        transition: filter 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+      }
+      .ts-vault-stage.is-unlocked .ts-vault-locked-text {
+        filter: blur(0px);
+        opacity: 1;
+      }
+
+      /* Floating Frosted Lock Veil over Blurred Portion */
+      .ts-vault-lock-veil {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: 38%;
+        background: linear-gradient(
+          to bottom,
+          rgba(6, 10, 20, 0) 0%,
+          rgba(6, 10, 20, 0.62) 38%,
+          rgba(6, 10, 20, 0.95) 100%
+        );
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 1.25rem;
+        transition: opacity 0.35s ease, visibility 0.35s ease;
+      }
+      .ts-vault-stage.is-unlocked .ts-vault-lock-veil {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .ts-vault-lock-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.55rem 1.05rem;
+        border-radius: 9999px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(99, 102, 241, 0.4);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        color: #f8fafc;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.2s ease, border-color 0.2s ease;
+      }
+      .ts-vault-lock-pill:hover {
+        transform: translateY(-1px);
+        border-color: #38bdf8;
+      }
+      .ts-vault-lock-dot {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #6366f1, #06b6d4);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      /* Premium Action Bar */
+      .ts-vault-actions {
+        margin-top: 1.35rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.7rem;
+      }
+      .ts-vault-copy-btn {
+        position: relative;
+        overflow: hidden;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        padding: 0.92rem 2.35rem;
+        border-radius: 14px;
+        border: none;
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.02rem;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        color: #ffffff !important;
+        background: linear-gradient(135deg, #6366f1 0%, #3b82f6 52%, #06b6d4 100%);
+        box-shadow: 0 10px 28px rgba(79, 70, 229, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        cursor: pointer;
+        transition: transform 0.22s ease, box-shadow 0.22s ease, background 0.25s ease;
+        min-width: 270px;
+      }
+      .ts-vault-copy-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 14px 34px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      }
+      .ts-vault-copy-btn:active {
+        transform: translateY(0);
+      }
+      .ts-vault-copy-btn.is-copied {
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+        box-shadow: 0 10px 26px rgba(16, 185, 129, 0.38) !important;
+      }
+      .ts-vault-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-size: 0.76rem;
+        color: #94a3b8;
+        text-align: center;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .ts-vault-guard-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.14rem 0.5rem;
+        border-radius: 6px;
+        background: rgba(148, 163, 184, 0.1);
+        color: #cbd5e1;
+        font-size: 0.7rem;
+        font-weight: 600;
+      }
+
+      /* Light Mode Adaptation */
+      html[data-theme="light"] .ts-prompt-vault-card,
+      html.theme-light .ts-prompt-vault-card,
+      body[data-theme="light"] .ts-prompt-vault-card,
+      body.theme-light .ts-prompt-vault-card {
+        background: #ffffff !important;
+        border: 1px solid rgba(79, 70, 229, 0.2) !important;
+        box-shadow: 0 14px 38px rgba(15, 23, 42, 0.08) !important;
+      }
+      html[data-theme="light"] .ts-vault-topbar,
+      html.theme-light .ts-vault-topbar,
+      body[data-theme="light"] .ts-vault-topbar,
+      body.theme-light .ts-vault-topbar {
+        background: linear-gradient(135deg, #f8fafc, #eef2ff) !important;
+        border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html[data-theme="light"] .ts-vault-emblem,
+      html.theme-light .ts-vault-emblem,
+      body[data-theme="light"] .ts-vault-emblem,
+      body.theme-light .ts-vault-emblem {
+        background: linear-gradient(135deg, rgba(79, 70, 229, 0.12), rgba(6, 182, 212, 0.12)) !important;
+        border-color: rgba(79, 70, 229, 0.24) !important;
+        color: #4f46e5 !important;
+      }
+      html[data-theme="light"] .ts-vault-heading,
+      html.theme-light .ts-vault-heading,
+      body[data-theme="light"] .ts-vault-heading,
+      body.theme-light .ts-vault-heading {
+        color: #0f172a !important;
+      }
+      html[data-theme="light"] .ts-vault-sub,
+      html.theme-light .ts-vault-sub,
+      body[data-theme="light"] .ts-vault-sub,
+      body.theme-light .ts-vault-sub {
+        color: #475569 !important;
+      }
+      html[data-theme="light"] .ts-vault-stat-chip,
+      html.theme-light .ts-vault-stat-chip,
+      body[data-theme="light"] .ts-vault-stat-chip,
+      body.theme-light .ts-vault-stat-chip {
+        background: #ffffff !important;
+        color: #334155 !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+      }
+      html[data-theme="light"] .ts-vault-lock-chip,
+      html.theme-light .ts-vault-lock-chip,
+      body[data-theme="light"] .ts-vault-lock-chip,
+      body.theme-light .ts-vault-lock-chip {
+        background: #fffbeb !important;
+        color: #b45309 !important;
+        border-color: rgba(217, 119, 6, 0.3) !important;
+      }
+      html[data-theme="light"] .ts-vault-lock-chip.is-unlocked,
+      html.theme-light .ts-vault-lock-chip.is-unlocked,
+      body[data-theme="light"] .ts-vault-lock-chip.is-unlocked,
+      body.theme-light .ts-vault-lock-chip.is-unlocked {
+        background: #ecfdf5 !important;
+        color: #047857 !important;
+        border-color: rgba(16, 185, 129, 0.35) !important;
+      }
+      html[data-theme="light"] .ts-vault-stage,
+      html.theme-light .ts-vault-stage,
+      body[data-theme="light"] .ts-vault-stage,
+      body.theme-light .ts-vault-stage {
+        background: #f8fafc !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html[data-theme="light"] .ts-vault-text-flow,
+      html.theme-light .ts-vault-text-flow,
+      body[data-theme="light"] .ts-vault-text-flow,
+      body.theme-light .ts-vault-text-flow {
+        color: #1e293b !important;
+      }
+      html[data-theme="light"] .ts-vault-lock-veil,
+      html.theme-light .ts-vault-lock-veil,
+      body[data-theme="light"] .ts-vault-lock-veil,
+      body.theme-light .ts-vault-lock-veil {
+        background: linear-gradient(
+          to bottom,
+          rgba(248, 250, 252, 0) 0%,
+          rgba(248, 250, 252, 0.72) 40%,
+          rgba(248, 250, 252, 0.97) 100%
+        ) !important;
+      }
+      html[data-theme="light"] .ts-vault-lock-pill,
+      html.theme-light .ts-vault-lock-pill,
+      body[data-theme="light"] .ts-vault-lock-pill,
+      body.theme-light .ts-vault-lock-pill {
+        background: rgba(255, 255, 255, 0.94) !important;
+        border-color: rgba(79, 70, 229, 0.3) !important;
+        color: #0f172a !important;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12) !important;
+      }
+      html[data-theme="light"] .ts-vault-hint,
+      html.theme-light .ts-vault-hint,
+      body[data-theme="light"] .ts-vault-hint,
+      body.theme-light .ts-vault-hint {
+        color: #64748b !important;
+      }
+      html[data-theme="light"] .ts-vault-guard-tag,
+      html.theme-light .ts-vault-guard-tag,
+      body[data-theme="light"] .ts-vault-guard-tag,
+      body.theme-light .ts-vault-guard-tag {
+        background: #f1f5f9 !important;
+        color: #334155 !important;
+      }
+      @media (max-width: 600px) {
+        .ts-vault-topbar, .ts-vault-body { padding: 1rem; }
+        .ts-vault-stage { padding: 1rem; }
+        .ts-vault-copy-btn { width: 100%; min-width: 0; padding: 0.85rem 1.25rem; }
+      }
+    </style>
+
+    <div id="pane-blueprint" class="ts-prompt-vault-card">
+      <!-- Studio Top Bar -->
+      <div class="ts-vault-topbar">
+        <div class="ts-vault-title-group">
+          <div class="ts-vault-emblem">
+            <i data-lucide="<?= $isImageEngine ? 'sparkles' : 'terminal' ?>" style="width: 19px; height: 19px;"></i>
+          </div>
+          <div>
+            <h3 class="ts-vault-heading"><?= $isImageEngine ? 'Image Prompt Script' : 'Text Prompt Script' ?></h3>
+            <div class="ts-vault-sub">Protected prompt vault &bull; 1-click unlock &amp; copy</div>
+          </div>
         </div>
-        <span class="ts-badge ts-badge-cyan" style="font-size: 0.72rem;">Live Engine Ready</span>
+
+        <div class="ts-vault-meta-pills">
+          <span class="ts-vault-stat-chip" id="vault-metrics-chip">
+            <i data-lucide="file-text" style="width: 12px; height: 12px;"></i>
+            <span><?= number_format($promptWordCount) ?> words &bull; <?= number_format($promptCharCount) ?> chars</span>
+          </span>
+          <span class="ts-vault-lock-chip" id="vault-status-chip">
+            <i data-lucide="lock" style="width: 12px; height: 12px;"></i>
+            <span id="vault-status-label">Preview Locked</span>
+          </span>
+        </div>
       </div>
 
-      <!-- Half-Visible Teaser Wrapper -->
-      <div id="prompt-preview-container" class="prompt-half-visible no-copy-inject ts-prompt-code-viewport">
-        <pre class="no-copy-inject ts-prompt-code-pre"><code id="rendered-prompt-output" class="language-markdown"><?= htmlspecialchars($prompt['prompt_template'] ?? '') ?></code></pre>
-        
-        <!-- Gradient Blurred Fade Mask -->
-        <div id="prompt-fade-overlay" class="ts-prompt-code-fade">
-          <span class="ts-prompt-code-fade-label">
-            🔒 Full Prompt Hidden &bull; Unlock Below
-          </span>
-        </div>
-      </div>
+      <!-- Prompt Protected Stage -->
+      <div class="ts-vault-body">
+        <div id="prompt-preview-container" class="ts-vault-stage no-copy-inject" tabindex="0" aria-label="Protected prompt preview">
+          <div class="ts-vault-text-flow" id="rendered-prompt-output"><span id="prompt-visible-part"><?= htmlspecialchars($visiblePreviewText) ?></span><?php if ($lockedHiddenText !== ''): ?> <span class="ts-vault-locked-wrap"><span id="prompt-locked-part" class="ts-vault-locked-text"><?= htmlspecialchars($lockedHiddenText) ?></span></span><?php else: ?><span id="prompt-locked-part" class="ts-vault-locked-text"></span><?php endif; ?></div>
 
-      <!-- Prominent Unlock & Copy Action Bar -->
-      <div style="margin-top: 1.25rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-        <button id="btn-copy-prompt" data-prompt-id="<?= $prompt['id'] ?>" data-ad-url="<?= htmlspecialchars($adUrl) ?>" class="ts-btn ts-btn-primary" style="padding: 0.85rem 2.2rem; font-size: 1.05rem; font-weight: 800; border-radius: 12px; background: linear-gradient(135deg, #6366f1, #06b6d4); box-shadow: 0 4px 20px rgba(99,102,241,0.4); display: inline-flex; align-items: center; gap: 0.65rem; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
-          <i data-lucide="unlock" id="copy-btn-icon" style="width: 20px; height: 20px;"></i>
-          <span id="copy-btn-label">Unlock Full Prompt &amp; Copy 🚀</span>
-        </button>
-        <span style="font-size: 0.78rem; color: var(--ts-text-muted);">
-          1-Click unlocks complete variable template, triggers direct launcher, and copies to clipboard.
-        </span>
+          <?php if ($lockedHiddenText !== ''): ?>
+            <div id="prompt-fade-overlay" class="ts-vault-lock-veil">
+              <button type="button" class="ts-vault-lock-pill" onclick="document.getElementById('btn-copy-prompt').click();">
+                <span class="ts-vault-lock-dot">
+                  <i data-lucide="lock" style="width: 13px; height: 13px;"></i>
+                </span>
+                <span><?= $hiddenPct ?>% Hidden &bull; Unlock &amp; Copy Full Prompt</span>
+              </button>
+            </div>
+          <?php endif; ?>
+        </div>
+
+        <!-- Primary Unlock & Copy CTA Bar -->
+        <div class="ts-vault-actions">
+          <button type="button" id="btn-copy-prompt" data-prompt-id="<?= (int)$prompt['id'] ?>" data-ad-url="<?= htmlspecialchars($adUrl) ?>" class="ts-vault-copy-btn">
+            <span id="copy-btn-icon-wrap" style="display: inline-flex; align-items: center;">
+              <i data-lucide="unlock" style="width: 19px; height: 19px;"></i>
+            </span>
+            <span id="copy-btn-label">Unlock &amp; Copy Full Prompt</span>
+          </button>
+
+          <div class="ts-vault-hint">
+            <span class="ts-vault-guard-tag">
+              <i data-lucide="shield" style="width: 11px; height: 11px;"></i> Direct Copy Protected
+            </span>
+            <span>Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1054,13 +1473,32 @@ function handleShowcaseImageClick(index) {
     overlay.style.display = 'flex';
 }
 
-// Variable Injector Live Sync
+// Variable Injector Live Sync + Protected Partial Blur Split
+window.__tsFullPromptText = '';
+let tsPromptUnlocked = false;
+let tsCopyTelemetrySent = false;
+
+function splitPromptForVault(text) {
+    const clean = String(text || '').trim();
+    if (clean.length <= 80) {
+        return { visible: clean, locked: '' };
+    }
+    const target = Math.max(90, Math.min(260, Math.round(clean.length * 0.38)));
+    const spaceIdx = clean.indexOf(' ', target);
+    const splitAt = (spaceIdx !== -1 && spaceIdx < clean.length - 20) ? spaceIdx : target;
+    return {
+        visible: clean.slice(0, splitAt).trimEnd(),
+        locked: clean.slice(splitAt).trimStart()
+    };
+}
+
 function updateRenderedPrompt() {
     const rawTemplateEl = document.getElementById('raw-prompt-template');
-    const renderedEl = document.getElementById('rendered-prompt-output');
-    if (!rawTemplateEl || !renderedEl) return;
+    const visEl = document.getElementById('prompt-visible-part');
+    const lockEl = document.getElementById('prompt-locked-part');
+    if (!rawTemplateEl) return;
 
-    let text = rawTemplateEl.value;
+    let text = rawTemplateEl.value || '';
     const varInputs = document.querySelectorAll('.prompt-var-input');
     varInputs.forEach(inp => {
         const varName = inp.getAttribute('data-var-name');
@@ -1069,7 +1507,21 @@ function updateRenderedPrompt() {
         text = text.replace(regex, val);
     });
 
-    renderedEl.textContent = text;
+    window.__tsFullPromptText = text.trim();
+
+    if (visEl && lockEl) {
+        const parts = splitPromptForVault(window.__tsFullPromptText);
+        visEl.textContent = parts.visible;
+        lockEl.textContent = parts.locked;
+    }
+
+    const metricsChip = document.getElementById('vault-metrics-chip');
+    if (metricsChip) {
+        const words = window.__tsFullPromptText ? window.__tsFullPromptText.split(/\s+/).filter(Boolean).length : 0;
+        const chars = window.__tsFullPromptText.length;
+        const span = metricsChip.querySelector('span');
+        if (span) span.textContent = `${words.toLocaleString()} words • ${chars.toLocaleString()} chars`;
+    }
 }
 
 document.querySelectorAll('.prompt-var-input').forEach(inp => {
@@ -1077,45 +1529,80 @@ document.querySelectorAll('.prompt-var-input').forEach(inp => {
 });
 updateRenderedPrompt();
 
-// Hook Unlock & Copy Prompt Button with Popunder / Direct Link Ad
+// Anti-Copy Guard + 1-Click Unlock, Ad Launch & Copy Prompt
 document.addEventListener('DOMContentLoaded', () => {
     const copyBtn = document.getElementById('btn-copy-prompt');
     const previewContainer = document.getElementById('prompt-preview-container');
-    const fadeOverlay = document.getElementById('prompt-fade-overlay');
-    const renderedPromptEl = document.getElementById('rendered-prompt-output');
+    const statusChip = document.getElementById('vault-status-chip');
+    const statusLabel = document.getElementById('vault-status-label');
+    let lastGuardToastAt = 0;
 
-    if (copyBtn && renderedPromptEl) {
+    function notifyCopyProtected(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const now = Date.now();
+        if (now - lastGuardToastAt > 2500) {
+            lastGuardToastAt = now;
+            if (typeof showToast === 'function') {
+                showToast('Direct copying is disabled — click "Unlock & Copy Full Prompt" below!', 'info');
+            }
+        }
+        return false;
+    }
+
+    if (previewContainer) {
+        ['copy', 'cut', 'contextmenu', 'selectstart', 'dragstart'].forEach(evtName => {
+            previewContainer.addEventListener(evtName, notifyCopyProtected);
+        });
+        previewContainer.addEventListener('keydown', (e) => {
+            const k = (e.key || '').toLowerCase();
+            if ((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'x' || k === 'a')) {
+                notifyCopyProtected(e);
+            }
+        });
+    }
+
+    let btnResetTimer = null;
+
+    if (copyBtn) {
         copyBtn.addEventListener('click', function() {
             const rawTemplateEl = document.getElementById('raw-prompt-template');
-            const textToCopy = renderedPromptEl.innerText || (rawTemplateEl ? rawTemplateEl.value : '');
+            const textToCopy = window.__tsFullPromptText || (rawTemplateEl ? rawTemplateEl.value.trim() : '');
             const promptId = copyBtn.getAttribute('data-prompt-id');
             const adUrl = copyBtn.getAttribute('data-ad-url') || siteAdUrl;
 
-            // 1. Open Ad in new tab
+            // 1. Open sponsor/ad link in a new tab synchronously on click
             if (adUrl && adUrl !== '#' && adUrl !== '') {
                 try {
-                    window.open(adUrl, '_blank');
-                } catch(e) {}
+                    window.open(adUrl, '_blank', 'noopener');
+                } catch (e) {}
             }
 
-            // 2. Reveal full prompt visually & clear blur overlay
+            // 2. Smoothly reveal the blurred remainder of the prompt
+            tsPromptUnlocked = true;
             if (previewContainer) {
-                previewContainer.style.maxHeight = 'none';
-                if (fadeOverlay) fadeOverlay.style.display = 'none';
+                previewContainer.classList.add('is-unlocked');
+            }
+            if (statusChip) {
+                statusChip.classList.add('is-unlocked');
+                const lockIcon = statusChip.querySelector('i, svg');
+                if (lockIcon) {
+                    const fresh = document.createElement('i');
+                    fresh.setAttribute('data-lucide', 'unlock');
+                    fresh.style.width = '12px';
+                    fresh.style.height = '12px';
+                    lockIcon.replaceWith(fresh);
+                }
+            }
+            if (statusLabel) {
+                statusLabel.textContent = 'Unlocked & Copied';
             }
 
-            // 3. Update large button status
-            const iconEl = document.getElementById('copy-btn-icon');
-            const labelEl = document.getElementById('copy-btn-label');
-            if (iconEl) iconEl.setAttribute('data-lucide', 'check');
-            if (labelEl) labelEl.innerText = '✓ Prompt Copied to Clipboard! 🎉';
-            if (window.lucide) lucide.createIcons();
-
-            // 5. Copy text to clipboard
+            // 3. Copy complete prompt text to clipboard
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(textToCopy).then(() => {
                     if (typeof showToast === 'function') {
-                        showToast('Prompt unlocked & copied! 🚀 Ready to paste into your AI model.', 'success');
+                        showToast('Full prompt unlocked & copied to clipboard!', 'success');
                     }
                 }).catch(() => {
                     copyFallback(textToCopy);
@@ -1124,11 +1611,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 copyFallback(textToCopy);
             }
 
-            // 6. Send background telemetry & GA4 custom event
-            if (promptId) {
-                fetch('<?= url('/api/v1/prompts/') ?>' + promptId + '/copy', { method: 'POST' }).catch(() => {});
+            // 4. Update CTA button cleanly (single icon, no duplicate checkmarks)
+            const iconWrap = document.getElementById('copy-btn-icon-wrap');
+            const labelEl = document.getElementById('copy-btn-label');
+            copyBtn.classList.add('is-copied');
+            if (iconWrap) {
+                iconWrap.innerHTML = '<i data-lucide="check-circle-2" style="width: 19px; height: 19px;"></i>';
+            }
+            if (labelEl) {
+                labelEl.textContent = 'Prompt Copied to Clipboard!';
+            }
+            if (window.lucide) lucide.createIcons();
+
+            if (btnResetTimer) clearTimeout(btnResetTimer);
+            btnResetTimer = setTimeout(() => {
+                copyBtn.classList.remove('is-copied');
+                if (iconWrap) {
+                    iconWrap.innerHTML = '<i data-lucide="copy" style="width: 19px; height: 19px;"></i>';
+                }
+                if (labelEl) {
+                    labelEl.textContent = 'Copy Full Prompt Again';
+                }
+                if (window.lucide) lucide.createIcons();
+            }, 4000);
+
+            // 5. Send background telemetry & GA4 custom event
+            if (promptId && !tsCopyTelemetrySent) {
+                tsCopyTelemetrySent = true;
+                fetch('<?= url('/api/v1/prompts/') ?>' + promptId + '/copy', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
                 if (typeof window.tsTrackEvent === 'function') {
-                    window.tsTrackEvent('prompt_copy', { prompt_id: promptId, prompt_title: <?= json_encode($prompt['title'] ?? '') ?>, prompt_type: <?= json_encode($prompt['prompt_type'] ?? 'text') ?> });
+                    window.tsTrackEvent('prompt_copy', {
+                        prompt_id: promptId,
+                        prompt_title: <?= json_encode($prompt['title'] ?? '') ?>,
+                        prompt_type: <?= json_encode($prompt['prompt_type'] ?? 'text') ?>
+                    });
                 }
             }
         });
@@ -1137,6 +1653,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function copyFallback(text) {
         const temp = document.createElement('textarea');
         temp.value = text;
+        temp.setAttribute('readonly', '');
         temp.style.position = 'fixed';
         temp.style.left = '-9999px';
         document.body.appendChild(temp);
@@ -1144,9 +1661,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             document.execCommand('copy');
             if (typeof showToast === 'function') {
-                showToast('Prompt unlocked and copied! 🚀', 'success');
+                showToast('Full prompt unlocked & copied to clipboard!', 'success');
             }
-        } catch(e) {}
+        } catch (e) {}
         document.body.removeChild(temp);
     }
 });
