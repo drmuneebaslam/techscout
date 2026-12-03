@@ -480,12 +480,12 @@ try {
       </div>
 
       <!-- Half-Visible Teaser Wrapper -->
-      <div id="prompt-preview-container" class="prompt-half-visible no-copy-inject" style="position: relative; max-height: 140px; overflow: hidden; border-radius: 10px; border: 1px solid var(--ts-border-main); background: #080c16; transition: max-height 0.4s ease;">
-        <pre class="no-copy-inject" style="margin: 0; padding: 1.25rem; font-family: var(--ts-font-mono); font-size: 0.88rem; white-space: pre-wrap; word-break: break-word; color: #34d399; line-height: 1.6;"><code id="rendered-prompt-output" class="language-markdown"><?= htmlspecialchars($prompt['prompt_template'] ?? '') ?></code></pre>
+      <div id="prompt-preview-container" class="prompt-half-visible no-copy-inject ts-prompt-code-viewport">
+        <pre class="no-copy-inject ts-prompt-code-pre"><code id="rendered-prompt-output" class="language-markdown"><?= htmlspecialchars($prompt['prompt_template'] ?? '') ?></code></pre>
         
         <!-- Gradient Blurred Fade Mask -->
-        <div id="prompt-fade-overlay" style="position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 15%, rgba(8,12,22,0.75) 60%, rgba(8,12,22,0.98) 100%); pointer-events: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 0.75rem;">
-          <span style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; letter-spacing: 0.05em; text-transform: uppercase;">
+        <div id="prompt-fade-overlay" class="ts-prompt-code-fade">
+          <span class="ts-prompt-code-fade-label">
             🔒 Full Prompt Hidden &bull; Unlock Below
           </span>
         </div>
@@ -698,45 +698,68 @@ try {
           </a>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.25rem;">
+        <div class="ts-visual-prompt-grid ts-visual-prompt-grid--related">
           <?php foreach ($relatedPrompts as $rp): ?>
             <?php
               $rpIsImage = (($rp['prompt_type'] ?? '') === 'image') || $isImageEngine;
               $rpImg = !empty($rp['featured_image_url']) ? image_url($rp['featured_image_url']) : '';
               $rpUrl = url('/prompts/' . $rp['slug']);
+              $rpModels = !empty($rp['target_models']) ? (is_array($rp['target_models']) ? $rp['target_models'] : json_decode((string)$rp['target_models'], true)) : [];
+              $rpPrimaryModel = (is_array($rpModels) && !empty($rpModels[0])) ? (string)$rpModels[0] : ($rpIsImage ? 'AI Image' : 'LLM');
             ?>
             <?php if ($rpIsImage && !empty($rpImg) && $rpImg !== 'https://funwithcoding.free.nf/' && $rpImg !== url('/')): ?>
-              <!-- Image Prompt Card -->
-              <a href="<?= $rpUrl ?>"
-                 style="display: block; position: relative; height: 260px; border-radius: 12px; overflow: hidden; cursor: pointer; border: 1px solid var(--ts-border-main); background: var(--ts-bg-surface-elevated); text-decoration: none; transition: transform 0.2s ease, border-color 0.2s ease;">
-                <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" loading="lazy" style="width: 100%; height: 100%; object-fit: cover;">
-                <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(7,10,18,0.95) 0%, rgba(7,10,18,0.55) 65%, transparent 100%); padding: 1rem;">
-                  <span class="ts-badge ts-badge-pink" style="font-size: 0.65rem; margin-bottom: 0.3rem; display: inline-block;"><?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?></span>
-                  <div style="font-size: 0.88rem; font-weight: 700; color: #ffffff; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
-                    <?= htmlspecialchars($rp['title']) ?>
+              <!-- Unified Dual-Theme Image Prompt Card -->
+              <a href="<?= $rpUrl ?>" class="ts-visual-prompt-card">
+                <div class="ts-vpc-media">
+                  <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" loading="lazy" class="ts-vpc-img">
+                  <div class="ts-vpc-media-badges">
+                    <span class="ts-vpc-engine-pill"><?= htmlspecialchars($rpPrimaryModel) ?></span>
                   </div>
-                  <div style="font-size: 0.72rem; color: #cbd5e1; margin-top: 0.3rem;">
-                    📋 <?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies
+                </div>
+                <div class="ts-vpc-body">
+                  <div class="ts-vpc-cat-row">
+                    <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?>">
+                      <?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?>
+                    </span>
+                  </div>
+                  <h4 class="ts-vpc-title"><?= htmlspecialchars($rp['title']) ?></h4>
+                  <div class="ts-vpc-footer">
+                    <span class="ts-vpc-copies">
+                      <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                      <span><?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies</span>
+                    </span>
+                    <span class="ts-vpc-cta">
+                      <span>Open</span>
+                      <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                    </span>
                   </div>
                 </div>
               </a>
             <?php else: ?>
-              <!-- Text Prompt Card -->
-              <a href="<?= $rpUrl ?>" class="ts-card" style="padding: 1.1rem; border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; transition: transform 0.2s ease, border-color 0.2s ease;">
-                <div>
-                  <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; margin-bottom: 0.45rem; display: inline-block;"><?= htmlspecialchars($rp['category_name'] ?? 'Text Prompt') ?></span>
-                  <h4 style="font-size: 0.95rem; margin: 0 0 0.4rem 0; line-height: 1.35; color: var(--ts-text-primary);">
-                    <?= htmlspecialchars($rp['title']) ?>
-                  </h4>
-                  <?php if (!empty($rp['summary'])): ?>
-                    <p style="font-size: 0.78rem; color: var(--ts-text-secondary); margin: 0; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
-                      <?= htmlspecialchars($rp['summary']) ?>
-                    </p>
-                  <?php endif; ?>
+              <!-- Unified Dual-Theme Text Prompt Card -->
+              <a href="<?= $rpUrl ?>" class="ts-text-prompt-card">
+                <div class="ts-tpc-header">
+                  <span class="ts-tpc-header-label">
+                    <i data-lucide="terminal" style="width: 13px; height: 13px;"></i>
+                    <span>TEXT PROMPT</span>
+                  </span>
+                  <span class="ts-badge ts-badge-green" style="font-size: 0.65rem; padding: 0.12rem 0.45rem;"><?= htmlspecialchars($rp['category_name'] ?? 'Prompt') ?></span>
                 </div>
-                <div style="font-size: 0.75rem; color: var(--ts-text-tertiary); margin-top: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
-                  <span>📋 <?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies</span>
-                  <span style="color: var(--ts-primary); font-weight: 700;">Open &rarr;</span>
+                <div class="ts-tpc-body">
+                  <h4 class="ts-tpc-title"><?= htmlspecialchars($rp['title']) ?></h4>
+                  <?php if (!empty($rp['summary'])): ?>
+                    <p class="ts-tpc-summary"><?= htmlspecialchars($rp['summary']) ?></p>
+                  <?php endif; ?>
+                  <div class="ts-vpc-footer">
+                    <span class="ts-vpc-copies">
+                      <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                      <span><?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies</span>
+                    </span>
+                    <span class="ts-vpc-cta">
+                      <span>Open</span>
+                      <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                    </span>
+                  </div>
                 </div>
               </a>
             <?php endif; ?>

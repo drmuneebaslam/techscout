@@ -139,7 +139,7 @@
       </div>
     </div>
   <?php else: ?>
-    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem;">
+    <div class="ts-visual-prompt-grid">
       <?php foreach ($items as $item): ?>
         <?php
           $isImagePrompt = (($item['content_type'] ?? '') === 'prompt' && ($item['prompt_type'] ?? '') === 'image');
@@ -156,49 +156,80 @@
               ][$item['content_type']] ?? ['Resource', 'badge-cyan']);
           $thumbUrl = !empty($item['featured_image_url']) ? image_url($item['featured_image_url']) : '';
           $hasThumb = $isImagePrompt && !empty($thumbUrl) && $thumbUrl !== 'https://funwithcoding.free.nf/' && $thumbUrl !== url('/');
+          $models = !empty($item['target_models']) ? (is_array($item['target_models']) ? $item['target_models'] : json_decode((string)$item['target_models'], true)) : [];
+          $primaryModel = (is_array($models) && !empty($models[0])) ? (string)$models[0] : 'AI Image';
         ?>
-        <div class="ts-card" style="display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 14px; background: var(--ts-bg-surface); border: 1px solid var(--ts-border-main);">
-          <?php if ($hasThumb): ?>
-            <a href="<?= $itemUrl ?>" style="display: block; height: 220px; overflow: hidden; background: var(--ts-bg-surface-elevated); position: relative;">
-              <img src="<?= htmlspecialchars($thumbUrl) ?>" alt="<?= htmlspecialchars($item['title']) ?>" loading="lazy" style="width: 100%; height: 100%; object-fit: cover;">
-            </a>
-          <?php endif; ?>
-          <div style="display: flex; flex-direction: column; padding: 1.35rem; flex: 1;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; gap: 0.5rem;">
+        <?php if ($isImagePrompt): ?>
+          <a href="<?= $itemUrl ?>" class="ts-visual-prompt-card">
+            <div class="ts-vpc-media">
+              <?php if ($hasThumb): ?>
+                <img src="<?= htmlspecialchars($thumbUrl) ?>" alt="<?= htmlspecialchars($item['title']) ?>" loading="lazy" class="ts-vpc-img">
+              <?php else: ?>
+                <div class="ts-vpc-placeholder">
+                  <span style="font-size: 2.4rem;">🎨</span>
+                  <span><?= htmlspecialchars($primaryModel) ?></span>
+                </div>
+              <?php endif; ?>
+              <div class="ts-vpc-media-badges">
+                <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
+                <span class="ts-vpc-ar-pill"><?= !empty($item['category_is_primary']) ? '★ Primary' : 'Secondary' ?></span>
+              </div>
+            </div>
+            <div class="ts-vpc-body">
+              <div class="ts-vpc-cat-row">
+                <span class="ts-vpc-cat-chip"><?= htmlspecialchars($category['name']) ?></span>
+              </div>
+              <h3 class="ts-vpc-title"><?= htmlspecialchars($item['title']) ?></h3>
+              <div class="ts-vpc-footer">
+                <span class="ts-vpc-copies">
+                  <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                  <span><?= number_format((int)($item['copy_count'] ?? 0)) ?> copies</span>
+                </span>
+                <span class="ts-vpc-cta">
+                  <span>Open Prompt</span>
+                  <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                </span>
+              </div>
+            </div>
+          </a>
+        <?php else: ?>
+          <div class="ts-text-prompt-card">
+            <div class="ts-tpc-header">
               <span class="admin-pill-badge <?= $badge[1] ?>" style="font-size: 0.7rem;">
                 <?= $badge[0] ?>
               </span>
               <?php if (!empty($item['category_is_primary'])): ?>
-                <span style="font-size: 0.7rem; color: #10b981; font-weight: 700;">★ Primary Category</span>
+                <span style="font-size: 0.7rem; color: #10b981; font-weight: 700;">★ Primary</span>
               <?php else: ?>
-                <span style="font-size: 0.7rem; color: var(--ts-text-muted);">Secondary Category</span>
+                <span style="font-size: 0.7rem; color: var(--ts-text-muted);">Secondary</span>
               <?php endif; ?>
             </div>
-
-            <h3 style="font-size: 1.12rem; color: var(--ts-text-primary); margin: 0 0 0.5rem 0; line-height: 1.35;">
-              <a href="<?= $itemUrl ?>" style="color: var(--ts-text-primary); text-decoration: none;">
-                <?= htmlspecialchars($item['title']) ?>
-              </a>
-            </h3>
-
-            <p style="font-size: 0.85rem; color: var(--ts-text-secondary); line-height: 1.5; margin: 0 0 1rem 0; flex: 1;">
-              <?= htmlspecialchars($item['summary'] ?: mb_substr(strip_tags($item['body_html'] ?? ''), 0, 120) . '...') ?>
-            </p>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--ts-text-muted); border-top: 1px solid var(--ts-border-main); padding-top: 0.75rem;">
-              <span>
-                <?php if (($item['content_type'] ?? '') === 'prompt'): ?>
-                  📋 <?= number_format((int)($item['copy_count'] ?? 0)) ?> copies
-                <?php else: ?>
-                  By <?= htmlspecialchars($item['author_name'] ?? 'TechScout') ?>
-                <?php endif; ?>
-              </span>
-              <a href="<?= $itemUrl ?>" style="color: var(--ts-primary); text-decoration: none; font-weight: 700;">
-                Open <?= $badge[0] ?> &rarr;
-              </a>
+            <div class="ts-tpc-body">
+              <h3 class="ts-tpc-title">
+                <a href="<?= $itemUrl ?>">
+                  <?= htmlspecialchars($item['title']) ?>
+                </a>
+              </h3>
+              <p class="ts-tpc-summary">
+                <?= htmlspecialchars($item['summary'] ?: mb_substr(strip_tags($item['body_html'] ?? ''), 0, 120) . '...') ?>
+              </p>
+              <div class="ts-vpc-footer">
+                <span class="ts-vpc-copies">
+                  <?php if (($item['content_type'] ?? '') === 'prompt'): ?>
+                    <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                    <span><?= number_format((int)($item['copy_count'] ?? 0)) ?> copies</span>
+                  <?php else: ?>
+                    <span>By <?= htmlspecialchars($item['author_name'] ?? 'TechScout') ?></span>
+                  <?php endif; ?>
+                </span>
+                <a href="<?= $itemUrl ?>" class="ts-vpc-cta" style="text-decoration: none;">
+                  <span>Open <?= $badge[0] ?></span>
+                  <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                </a>
+              </div>
             </div>
           </div>
-        </div>
+        <?php endif; ?>
       <?php endforeach; ?>
     </div>
   <?php endif; ?>

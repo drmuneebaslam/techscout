@@ -317,89 +317,79 @@
         ?>
 
         <?php if ($isImagePrompt): ?>
-          <!-- PURE IMAGE GRID CARD -->
-          <div class="prompt-image-grid-card" 
-               onclick="window.location.href = '<?= $singlePromptUrl ?>'"
-               style="position: relative; height: 350px; border-radius: 14px; overflow: hidden; cursor: pointer; border: 1px solid var(--ts-border-main); background: #070a12; transition: transform 0.25s ease, box-shadow 0.25s ease;">
-            
-            <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/'): ?>
-              <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" 
-                   loading="lazy"
-                   style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease;"
-                   onmouseover="this.style.transform='scale(1.06)'"
-                   onmouseout="this.style.transform='scale(1)'">
-            <?php else: ?>
-              <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(236,72,153,0.15), rgba(99,102,241,0.15)); color: #ec4899;">
-                <span style="font-size: 3rem;">🎨</span>
-                <span style="font-size: 0.8rem; font-weight: 700; margin-top: 0.5rem; color: var(--ts-text-secondary);"><?= htmlspecialchars($primaryModel) ?></span>
+          <!-- UNIFIED DUAL-THEME IMAGE PROMPT CARD -->
+          <a href="<?= $singlePromptUrl ?>" class="ts-visual-prompt-card">
+            <div class="ts-vpc-media">
+              <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
+                <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
+              <?php else: ?>
+                <div class="ts-vpc-placeholder">
+                  <span style="font-size: 2.5rem;">🎨</span>
+                  <span><?= htmlspecialchars($primaryModel) ?></span>
+                </div>
+              <?php endif; ?>
+              <div class="ts-vpc-media-badges">
+                <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
               </div>
-            <?php endif; ?>
-
-            <!-- Top Floating Model Pill -->
-            <div style="position: absolute; top: 0.75rem; left: 0.75rem; right: 0.75rem; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 2;">
-              <span class="ts-badge ts-badge-pink" style="font-size: 0.72rem; font-weight: 800; backdrop-filter: blur(8px); background: rgba(236,72,153,0.85); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4);">
-                <?= htmlspecialchars($primaryModel) ?>
-              </span>
             </div>
 
-            <!-- Bottom Gradient Scrim Overlay with Title & Metadata -->
-            <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
-              <div style="display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.35rem;">
-                <span class="ts-badge" style="font-size: 0.65rem; padding: 0.1rem 0.45rem; background: rgba(56,189,248,0.2); color: #38bdf8;">
+            <div class="ts-vpc-body">
+              <div class="ts-vpc-cat-row">
+                <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>">
                   <?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>
                 </span>
               </div>
-
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #ffffff; line-height: 1.35; margin: 0 0 0.35rem 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
-                <?= htmlspecialchars($p['title']) ?>
-              </h3>
-
-              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: #94a3b8;">
-                <span><i data-lucide="copy" style="width: 10px; height: 10px; display: inline;"></i> <?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
-                <span style="color: #38bdf8; font-weight: 600; display: flex; align-items: center; gap: 0.2rem;">
-                  View Prompt <i data-lucide="arrow-right" style="width: 10px; height: 10px;"></i>
+              <h3 class="ts-vpc-title"><?= htmlspecialchars($p['title']) ?></h3>
+              <div class="ts-vpc-footer">
+                <span class="ts-vpc-copies">
+                  <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                  <span><?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
+                </span>
+                <span class="ts-vpc-cta">
+                  <span>View Prompt</span>
+                  <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
                 </span>
               </div>
             </div>
-          </div>
+          </a>
 
         <?php else: ?>
-          <!-- PURE TEXT / CODE PROMPT CARD -->
-          <div class="ts-card" style="display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid var(--ts-border-main); border-radius: 12px; transition: transform 0.2s ease, box-shadow 0.2s ease;">
-            <!-- Sleek Code & Terminal Header (Strictly No Image Attached) -->
-            <div style="background: linear-gradient(135deg, rgba(6,182,212,0.06) 0%, rgba(99,102,241,0.06) 100%); border-bottom: 1px solid var(--ts-border-main); padding: 0.75rem 1.25rem; display: flex; align-items: center; justify-content: space-between;">
-              <div style="display: flex; align-items: center; gap: 0.4rem;">
-                <i data-lucide="terminal" style="width: 15px; height: 15px; color: #38bdf8;"></i>
-                <span style="font-family: var(--ts-font-mono); font-size: 0.75rem; color: var(--ts-text-muted); font-weight: 600;">TEXT PROMPT</span>
+          <!-- UNIFIED DUAL-THEME TEXT PROMPT CARD -->
+          <div class="ts-text-prompt-card">
+            <div class="ts-tpc-header">
+              <div class="ts-tpc-header-label">
+                <i data-lucide="terminal" style="width: 14px; height: 14px;"></i>
+                <span>TEXT PROMPT</span>
               </div>
               <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; padding: 0.15rem 0.5rem;">
                 <?= htmlspecialchars($p['category_name'] ?? 'Prompt') ?>
               </span>
             </div>
 
-            <div style="padding: 1.25rem; display: flex; flex-direction: column; flex: 1;">
+            <div class="ts-tpc-body">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
                 <span class="ts-badge ts-badge-cyan">
                   <?= htmlspecialchars($primaryModel) ?>
                 </span>
-                <span style="font-size: 0.8rem; color: var(--ts-text-tertiary);">
-                  <i data-lucide="copy" style="width: 12px; display: inline;"></i> <?= number_format((int)($p['copy_count'] ?? 0)) ?> copies
+                <span class="ts-vpc-copies" style="font-size: 0.78rem;">
+                  <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                  <span><?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
                 </span>
               </div>
 
-              <h3 style="font-size: 1.12rem; margin-bottom: 0.45rem; line-height: 1.35;">
-                <a href="<?= $singlePromptUrl ?>" style="color: var(--ts-text-primary); text-decoration: none;">
+              <h3 class="ts-tpc-title">
+                <a href="<?= $singlePromptUrl ?>">
                   <?= htmlspecialchars($p['title']) ?>
                 </a>
               </h3>
 
-              <p style="font-size: 0.86rem; color: var(--ts-text-secondary); line-height: 1.5; margin-bottom: 0.9rem; flex: 1;">
+              <p class="ts-tpc-summary">
                 <?= htmlspecialchars($p['summary']) ?>
               </p>
 
               <!-- Preview Snippet -->
-              <div style="background: var(--ts-bg-surface-elevated); border: 1px solid var(--ts-border-main); border-radius: 8px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                <span style="font-family: var(--ts-font-mono); font-size: 0.76rem; color: var(--ts-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;">
+              <div class="ts-tpc-snippet">
+                <span class="ts-tpc-snippet-code">
                   <?= htmlspecialchars(substr($promptText, 0, 75)) ?>...
                 </span>
                 <span class="ts-badge ts-badge-cyan" style="font-size: 0.68rem; padding: 0.15rem 0.45rem; flex-shrink: 0;">

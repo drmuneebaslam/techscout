@@ -126,15 +126,15 @@
             </div>
             
             <!-- PROMINENT NUMBER BADGE -->
-            <div class="ts-badge" style="background: rgba(5,7,11,0.8); backdrop-filter: blur(8px); border: 1px solid rgba(236,72,153,0.4); color: #fff; font-size: 0.8rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.5);">
-              <span style="color: #38bdf8; font-family: var(--ts-font-mono); font-size: 0.95rem; margin-right: 0.25rem;"><?= number_format($count) ?></span>
+            <div class="ts-img-cat-count-pill">
+              <span class="ts-img-cat-count-num"><?= number_format($count) ?></span>
               <span><?= $count === 1 ? 'Image Prompt' : 'Image Prompts' ?></span>
             </div>
           </div>
 
           <!-- Bottom Title Overlay -->
           <div style="position: absolute; bottom: 0.75rem; left: 0.85rem; right: 0.85rem;">
-            <h3 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: #ffffff; text-shadow: 0 2px 6px rgba(0,0,0,0.8);">
+            <h3 class="ts-img-cat-banner-title">
               <?= htmlspecialchars($cat['name']) ?>
             </h3>
           </div>

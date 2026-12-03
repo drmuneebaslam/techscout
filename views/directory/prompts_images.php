@@ -207,68 +207,58 @@
     </form>
   </div>
 
-  <!-- PURE IMAGE GRID: Civitai / Pinterest / Lexica Style -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem;" id="aiImagePromptsGrid">
+  <!-- UNIFIED DUAL-THEME VISUAL IMAGE PROMPTS GRID -->
+  <div class="ts-visual-prompt-grid" id="aiImagePromptsGrid">
     <?php if (!empty($prompts)): ?>
       <?php foreach ($prompts as $p): ?>
         <?php
-          $promptText = $p['prompt_template'] ?? '';
           $imageUrl = !empty($p['featured_image_url']) ? image_url($p['featured_image_url']) : '';
-          $models = !empty($p['target_models']) ? (is_array($p['target_models']) ? $p['target_models'] : json_decode($p['target_models'], true)) : ['Flux.1'];
-          $primaryModel = is_array($models) ? ($models[0] ?? 'Flux.1') : 'Flux.1';
+          $models = !empty($p['target_models']) ? (is_array($p['target_models']) ? $p['target_models'] : json_decode((string)$p['target_models'], true)) : ['Flux.1'];
+          $primaryModel = (is_array($models) && !empty($models[0])) ? (string)$models[0] : 'Flux.1';
           $singlePromptUrl = url('/prompts/' . $p['slug']);
           $notes = json_decode($p['internal_notes'] ?? '{}', true) ?: [];
-          $aspectRatio = $notes['aspect_ratio'] ?? '16:9';
+          $aspectRatio = $notes['aspect_ratio'] ?? ($p['aspect_ratio'] ?? '');
         ?>
-        <!-- Interactive Image Card: Direct Navigation to Prompt Detail -->
-        <div class="prompt-image-grid-card" 
-             onclick="window.location.href = '<?= $singlePromptUrl ?>'"
-             style="position: relative; height: 350px; border-radius: 14px; overflow: hidden; cursor: pointer; border: 1px solid var(--ts-border-main); background: #070a12; transition: transform 0.25s ease, box-shadow 0.25s ease;">
-          
-          <!-- Image Asset -->
-          <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/'): ?>
-            <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" 
-                 loading="lazy"
-                 style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease;"
-                 onmouseover="this.style.transform='scale(1.06)'"
-                 onmouseout="this.style.transform='scale(1)'">
-          <?php else: ?>
-            <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(236,72,153,0.15), rgba(99,102,241,0.15)); color: #ec4899;">
-              <span style="font-size: 3rem;">🎨</span>
-              <span style="font-size: 0.8rem; font-weight: 700; margin-top: 0.5rem; color: var(--ts-text-secondary);"><?= htmlspecialchars($primaryModel) ?></span>
-            </div>
-          <?php endif; ?>
+        <a href="<?= $singlePromptUrl ?>" class="ts-visual-prompt-card">
+          <div class="ts-vpc-media">
+            <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
+              <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
+            <?php else: ?>
+              <div class="ts-vpc-placeholder">
+                <span style="font-size: 2.5rem;">🎨</span>
+                <span><?= htmlspecialchars($primaryModel) ?></span>
+              </div>
+            <?php endif; ?>
 
-          <!-- Top Floating Action Pill & Model Badge -->
-          <div style="position: absolute; top: 0.75rem; left: 0.75rem; right: 0.75rem; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 2;">
-            <span class="ts-badge ts-badge-pink" style="font-size: 0.72rem; font-weight: 800; backdrop-filter: blur(8px); background: rgba(236,72,153,0.85); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4);">
-              <?= htmlspecialchars($primaryModel) ?>
-            </span>
+            <div class="ts-vpc-media-badges">
+              <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
+              <?php if (!empty($aspectRatio)): ?>
+                <span class="ts-vpc-ar-pill">--ar <?= htmlspecialchars($aspectRatio) ?></span>
+              <?php endif; ?>
+            </div>
           </div>
 
-          <!-- Bottom Gradient Scrim Overlay with Title & Metadata -->
-          <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
-            <div style="display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.35rem;">
-              <span class="ts-badge" style="font-size: 0.65rem; padding: 0.1rem 0.45rem; background: rgba(56,189,248,0.2); color: #38bdf8;">
-                <?= htmlspecialchars($p['category_name'] ?? 'Diffusion') ?>
-              </span>
-              <span style="font-size: 0.68rem; color: #cbd5e1; font-family: var(--ts-font-mono);">
-                --ar <?= htmlspecialchars($aspectRatio) ?>
+          <div class="ts-vpc-body">
+            <div class="ts-vpc-cat-row">
+              <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>">
+                <?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>
               </span>
             </div>
 
-            <h3 style="font-size: 0.95rem; font-weight: 700; color: #ffffff; line-height: 1.35; margin: 0 0 0.35rem 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
-              <?= htmlspecialchars($p['title']) ?>
-            </h3>
+            <h3 class="ts-vpc-title"><?= htmlspecialchars($p['title']) ?></h3>
 
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: #94a3b8;">
-              <span><i data-lucide="copy" style="width: 10px; height: 10px; display: inline;"></i> <?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
-              <span style="color: #38bdf8; font-weight: 600; display: flex; align-items: center; gap: 0.2rem;">
-                View Prompt <i data-lucide="arrow-right" style="width: 10px; height: 10px;"></i>
+            <div class="ts-vpc-footer">
+              <span class="ts-vpc-copies">
+                <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                <span><?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
+              </span>
+              <span class="ts-vpc-cta">
+                <span>View Prompt</span>
+                <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
               </span>
             </div>
           </div>
-        </div>
+        </a>
       <?php endforeach; ?>
     <?php else: ?>
       <div class="ts-card" style="grid-column: 1 / -1; text-align: center; padding: 4rem 1.5rem;">

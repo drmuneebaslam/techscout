@@ -3048,6 +3048,546 @@ table tr:hover td,
   color: #0f172a !important;
 }
 
+/* ============================================================================
+   UNIFIED DUAL-THEME PROMPT CARDS & VISUAL GALLERIES DESIGN SYSTEM
+   Immune to generic light-mode inline-style overrides (Rule 3 & MISTAKE-13)
+   ============================================================================ */
+
+.ts-visual-prompt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 1.35rem;
+}
+
+.ts-visual-prompt-grid--related {
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 1.15rem;
+}
+
+/* --- Image Prompt Card (Split Editorial Gallery Layout) --- */
+.ts-visual-prompt-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  text-decoration: none !important;
+  cursor: pointer;
+  background: #0e1424;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 8px 26px rgba(2, 6, 23, 0.35);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              border-color 0.25s ease;
+  position: relative;
+}
+
+.ts-visual-prompt-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(236, 72, 153, 0.5);
+  box-shadow: 0 18px 38px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(236, 72, 153, 0.2);
+}
+
+.ts-vpc-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 4.4;
+  max-height: 300px;
+  overflow: hidden;
+  background: #090d18;
+  flex-shrink: 0;
+}
+
+.ts-visual-prompt-grid--related .ts-vpc-media {
+  aspect-ratio: 4 / 4.1;
+  max-height: 235px;
+}
+
+.ts-vpc-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ts-visual-prompt-card:hover .ts-vpc-img {
+  transform: scale(1.06);
+}
+
+.ts-vpc-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.16), rgba(99, 102, 241, 0.18));
+  color: #f472b6;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.ts-vpc-media-badges {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.7rem;
+  right: 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ts-vpc-engine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(15, 23, 42, 0.76) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  max-width: 72%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-vpc-ar-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 9999px;
+  font-family: var(--ts-font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #e2e8f0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+
+.ts-vpc-body {
+  padding: 0.95rem 1.05rem 1rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex: 1;
+  background: #0e1424;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.ts-vpc-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.ts-vpc-cat-chip {
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.18rem 0.58rem;
+  border-radius: 9999px;
+  background: rgba(236, 72, 153, 0.16);
+  color: #f472b6;
+  border: 1px solid rgba(236, 72, 153, 0.32);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-vpc-title {
+  margin: 0;
+  font-family: 'Outfit', var(--ts-font-sans, sans-serif);
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #f8fafc;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ts-visual-prompt-grid--related .ts-vpc-title {
+  font-size: 0.9rem;
+}
+
+.ts-vpc-footer {
+  margin-top: auto;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+}
+
+.ts-vpc-copies {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.ts-vpc-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #38bdf8;
+  font-weight: 700;
+  transition: transform 0.2s ease;
+}
+
+.ts-visual-prompt-card:hover .ts-vpc-cta {
+  transform: translateX(2px);
+}
+
+/* --- Light Mode Elevation & Crisp Contrast for Image Prompt Cards --- */
+html[data-theme="light"] .ts-visual-prompt-card,
+html.theme-light .ts-visual-prompt-card,
+body[data-theme="light"] .ts-visual-prompt-card,
+body.theme-light .ts-visual-prompt-card {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+}
+
+html[data-theme="light"] .ts-visual-prompt-card:hover,
+html.theme-light .ts-visual-prompt-card:hover,
+body[data-theme="light"] .ts-visual-prompt-card:hover,
+body.theme-light .ts-visual-prompt-card:hover {
+  border-color: rgba(219, 39, 119, 0.42) !important;
+  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(219, 39, 119, 0.15) !important;
+}
+
+html[data-theme="light"] .ts-vpc-media,
+html.theme-light .ts-vpc-media,
+body[data-theme="light"] .ts-vpc-media,
+body.theme-light .ts-vpc-media {
+  background: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .ts-vpc-body,
+html.theme-light .ts-vpc-body,
+body[data-theme="light"] .ts-vpc-body,
+body.theme-light .ts-vpc-body {
+  background: #ffffff !important;
+  border-top: 1px solid rgba(15, 23, 42, 0.06) !important;
+}
+
+html[data-theme="light"] .ts-vpc-cat-chip,
+html.theme-light .ts-vpc-cat-chip,
+body[data-theme="light"] .ts-vpc-cat-chip,
+body.theme-light .ts-vpc-cat-chip {
+  background: #fdf2f8 !important;
+  color: #be185d !important;
+  border: 1px solid rgba(219, 39, 119, 0.24) !important;
+}
+
+html[data-theme="light"] .ts-vpc-title,
+html.theme-light .ts-vpc-title,
+body[data-theme="light"] .ts-vpc-title,
+body.theme-light .ts-vpc-title {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .ts-vpc-footer,
+html.theme-light .ts-vpc-footer,
+body[data-theme="light"] .ts-vpc-footer,
+body.theme-light .ts-vpc-footer {
+  border-top-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+html[data-theme="light"] .ts-vpc-copies,
+html.theme-light .ts-vpc-copies,
+body[data-theme="light"] .ts-vpc-copies,
+body.theme-light .ts-vpc-copies {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .ts-vpc-cta,
+html.theme-light .ts-vpc-cta,
+body[data-theme="light"] .ts-vpc-cta,
+body.theme-light .ts-vpc-cta {
+  color: #4f46e5 !important;
+}
+
+/* --- Text Prompt Card (Dual Theme) --- */
+.ts-text-prompt-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  text-decoration: none !important;
+  background: #0e1424;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.3);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.ts-text-prompt-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.48);
+}
+
+.ts-tpc-header {
+  padding: 0.72rem 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(99, 102, 241, 0.08));
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ts-tpc-header-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--ts-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #38bdf8;
+  letter-spacing: 0.04em;
+}
+
+.ts-tpc-body {
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.ts-tpc-title {
+  font-family: 'Outfit', var(--ts-font-sans, sans-serif);
+  font-size: 1.06rem;
+  font-weight: 700;
+  line-height: 1.38;
+  margin: 0 0 0.45rem 0;
+  color: #f8fafc;
+}
+
+.ts-tpc-title a {
+  color: inherit !important;
+  text-decoration: none;
+}
+
+.ts-tpc-summary {
+  font-size: 0.85rem;
+  line-height: 1.52;
+  color: #94a3b8;
+  margin: 0 0 0.9rem 0;
+  flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ts-tpc-snippet {
+  background: #080c18;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ts-tpc-snippet-code {
+  font-family: var(--ts-font-mono);
+  font-size: 0.75rem;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+html[data-theme="light"] .ts-text-prompt-card,
+html.theme-light .ts-text-prompt-card,
+body[data-theme="light"] .ts-text-prompt-card,
+body.theme-light .ts-text-prompt-card {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06) !important;
+}
+
+html[data-theme="light"] .ts-text-prompt-card:hover,
+html.theme-light .ts-text-prompt-card:hover,
+body[data-theme="light"] .ts-text-prompt-card:hover,
+body.theme-light .ts-text-prompt-card:hover {
+  border-color: rgba(79, 70, 229, 0.38) !important;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.1) !important;
+}
+
+html[data-theme="light"] .ts-tpc-header,
+html.theme-light .ts-tpc-header,
+body[data-theme="light"] .ts-tpc-header,
+body.theme-light .ts-tpc-header {
+  background: linear-gradient(135deg, #f0f9ff, #eef2ff) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.07) !important;
+}
+
+html[data-theme="light"] .ts-tpc-header-label,
+html.theme-light .ts-tpc-header-label,
+body[data-theme="light"] .ts-tpc-header-label,
+body.theme-light .ts-tpc-header-label {
+  color: #0284c7 !important;
+}
+
+html[data-theme="light"] .ts-tpc-title,
+html.theme-light .ts-tpc-title,
+body[data-theme="light"] .ts-tpc-title,
+body.theme-light .ts-tpc-title {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .ts-tpc-summary,
+html.theme-light .ts-tpc-summary,
+body[data-theme="light"] .ts-tpc-summary,
+body.theme-light .ts-tpc-summary {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .ts-tpc-snippet,
+html.theme-light .ts-tpc-snippet,
+body[data-theme="light"] .ts-tpc-snippet,
+body.theme-light .ts-tpc-snippet {
+  background: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html[data-theme="light"] .ts-tpc-snippet-code,
+html.theme-light .ts-tpc-snippet-code,
+body[data-theme="light"] .ts-tpc-snippet-code,
+body.theme-light .ts-tpc-snippet-code {
+  color: #334155 !important;
+}
+
+/* --- Image Category Showcase Banner Overlay Protection (Immune to Light Mode Inversion) --- */
+.ts-img-cat-banner-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #ffffff !important;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.82);
+}
+
+.ts-img-cat-count-pill {
+  background: rgba(9, 13, 24, 0.82) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(236, 72, 153, 0.45) !important;
+  color: #ffffff !important;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.ts-img-cat-count-num {
+  color: #38bdf8 !important;
+  font-family: var(--ts-font-mono);
+  font-size: 0.92rem;
+  margin-right: 0.25rem;
+}
+
+/* --- Single Prompt Output Code Viewport (Dual Theme) --- */
+.ts-prompt-code-viewport {
+  position: relative;
+  max-height: 155px;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--ts-border-main);
+  background: #080c16;
+  transition: max-height 0.4s ease;
+}
+
+.ts-prompt-code-pre {
+  margin: 0;
+  padding: 1.25rem;
+  font-family: var(--ts-font-mono);
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #34d399;
+  line-height: 1.65;
+}
+
+.ts-prompt-code-fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 15%, rgba(8, 12, 22, 0.78) 62%, rgba(8, 12, 22, 0.98) 100%);
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 0.75rem;
+}
+
+.ts-prompt-code-fade-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+html[data-theme="light"] .ts-prompt-code-viewport,
+html.theme-light .ts-prompt-code-viewport,
+body[data-theme="light"] .ts-prompt-code-viewport,
+body.theme-light .ts-prompt-code-viewport {
+  background: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html[data-theme="light"] .ts-prompt-code-pre,
+html.theme-light .ts-prompt-code-pre,
+body[data-theme="light"] .ts-prompt-code-pre,
+body.theme-light .ts-prompt-code-pre {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .ts-prompt-code-fade,
+html.theme-light .ts-prompt-code-fade,
+body[data-theme="light"] .ts-prompt-code-fade,
+body.theme-light .ts-prompt-code-fade {
+  background: linear-gradient(to bottom, rgba(248, 250, 252, 0) 15%, rgba(248, 250, 252, 0.84) 62%, rgba(248, 250, 252, 0.99) 100%) !important;
+}
+
+html[data-theme="light"] .ts-prompt-code-fade-label,
+html.theme-light .ts-prompt-code-fade-label,
+body[data-theme="light"] .ts-prompt-code-fade-label,
+body.theme-light .ts-prompt-code-fade-label {
+  color: #475569 !important;
+}
+
+
 
 
 
