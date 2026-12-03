@@ -433,6 +433,29 @@ class ApiController {
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
                 [$authorId, $tipperName, $senderWallet ?: null, $articleUrl ?: null, $grossAmount, $platformFee, $netAuthor, $currency, $txid]
             );
+        } elseif (in_array('txid', $tipCols, true)) {
+            // Standard schema with dedicated donor on-chain txid separated from internal platform reference_no
+            $cols = ['reference_no', 'txid', 'author_id', 'article_id', 'tipper_user_id', 'tipper_name', 'amount_usd', 'platform_fee_usd', 'net_amount_usd', 'message', 'is_anonymous', 'payment_method', 'status', 'created_at'];
+            $vals = [$refNo, $txid, $authorId, $articleId ?: null, $userId, $tipperName, $grossAmount, $platformFee, $netAuthor, $message, ($tipperName === 'Anonymous Supporter' ? 1 : 0), $paymentMethod];
+            if (in_array('currency', $tipCols, true)) {
+                $cols[] = 'currency';
+                $vals[] = $currency;
+            }
+            if (in_array('sender_wallet', $tipCols, true)) {
+                $cols[] = 'sender_wallet';
+                $vals[] = $senderWallet ?: null;
+            }
+            if (in_array('target_url', $tipCols, true)) {
+                $cols[] = 'target_url';
+                $vals[] = $articleUrl ?: null;
+            }
+            // Place status and created_at cleanly via placeholders
+            $insertCols = array_values(array_diff($cols, ['status', 'created_at']));
+            $ph = implode(', ', array_fill(0, count($insertCols), '?'));
+            Database::execute(
+                "INSERT INTO author_tips (" . implode(', ', $insertCols) . ", status, created_at) VALUES ({$ph}, 'pending', NOW())",
+                $vals
+            );
         } else {
             // Standard/Legacy schema with reference_no, tipper_name, amount_usd, etc.
             Database::execute(

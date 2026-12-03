@@ -3226,11 +3226,53 @@ class AdminController {
             }
         } catch (\Throwable $e) {}
 
-        // Creator Tips Ledger
-        $authorTips = [];
+        // Creator Tips Ledger (enriched with separated Platform Ref ID vs Donor On-Chain TXID + Search/Filter)
+        $tipSearchQ = trim((string)$request->query('tip_q', ''));
+        $tipStatusFilter = strtolower(trim((string)$request->query('tip_status', 'all')));
+        $tipCurrencyFilter = strtoupper(trim((string)$request->query('tip_currency', 'ALL')));
+
+        $allAuthorTips = [];
         try {
-            $authorTips = Database::query("SELECT t.*, u.username as author_username, a.display_name as author_name FROM author_tips t LEFT JOIN authors a ON t.author_id = a.id LEFT JOIN users u ON a.user_id = u.id ORDER BY t.created_at DESC LIMIT 50");
+            $rawTips = Database::query("SELECT t.*, u.username as author_username, a.display_name as author_name FROM author_tips t LEFT JOIN authors a ON t.author_id = a.id LEFT JOIN users u ON a.user_id = u.id ORDER BY t.created_at DESC LIMIT 200");
+            foreach ($rawTips as $rt) {
+                $meta = $this->extractTipOnChainMeta($rt);
+                $rt['platform_ref'] = $meta['platform_ref'];
+                $rt['donor_txid'] = $meta['txid'];
+                $rt['resolved_currency'] = $meta['currency'];
+                $rt['resolved_target_url'] = $meta['target_url'];
+                $rt['normalized_status'] = $meta['status'];
+                $allAuthorTips[] = $rt;
+            }
         } catch (\Throwable $e) {}
+
+        $authorTipsTotalCount = count($allAuthorTips);
+        $authorTips = array_values(array_filter($allAuthorTips, function(array $t) use ($tipSearchQ, $tipStatusFilter, $tipCurrencyFilter): bool {
+            if ($tipStatusFilter !== '' && $tipStatusFilter !== 'all') {
+                $st = (string)($t['normalized_status'] ?? 'pending');
+                if ($tipStatusFilter === 'completed' && !in_array($st, ['completed', 'verified'], true)) return false;
+                if ($tipStatusFilter === 'refunded' && !in_array($st, ['refunded', 'rejected'], true)) return false;
+                if ($tipStatusFilter === 'pending' && in_array($st, ['completed', 'verified', 'refunded', 'rejected'], true)) return false;
+            }
+            if ($tipCurrencyFilter !== '' && $tipCurrencyFilter !== 'ALL') {
+                if (strtoupper((string)($t['resolved_currency'] ?? '')) !== $tipCurrencyFilter) return false;
+            }
+            if ($tipSearchQ !== '') {
+                $needle = strtolower($tipSearchQ);
+                $haystack = strtolower(implode(' ', [
+                    '#' . ($t['id'] ?? ''),
+                    (string)($t['id'] ?? ''),
+                    (string)($t['platform_ref'] ?? ''),
+                    (string)($t['donor_txid'] ?? ''),
+                    (string)($t['tipper_name'] ?? ''),
+                    (string)($t['author_name'] ?? ''),
+                    (string)($t['author_username'] ?? ''),
+                    (string)($t['message'] ?? ''),
+                    (string)($t['resolved_currency'] ?? '')
+                ]));
+                if (!str_contains($haystack, $needle)) return false;
+            }
+            return true;
+        }));
 
         // Creator Payout Requests
         $payoutRequests = [];
@@ -3244,6 +3286,12 @@ class AdminController {
             'sponsoredSubmissions' => $sponsoredSubmissions,
             'platformSettings' => $platformSettings,
             'authorTips' => $authorTips,
+            'authorTipsTotalCount' => $authorTipsTotalCount,
+            'tipFilters' => [
+                'q' => $tipSearchQ,
+                'status' => $tipStatusFilter,
+                'currency' => $tipCurrencyFilter
+            ],
             'payoutRequests' => $payoutRequests,
             'activeTab' => $request->query('tab', 'ads')
         ]);
@@ -3500,6 +3548,55 @@ class AdminController {
         Response::redirect('/admin/advertisements?tab=pricing');
     }
 
+    /**
+     * Separate internal platform reference ID (TIP-CRYPTO-...) from the actual donor-provided on-chain TXID.
+     */
+    private function extractTipOnChainMeta(array $tip): array {
+        $platformRef = trim((string)($tip['reference_no'] ?? ''));
+        $message = (string)($tip['message'] ?? '');
+
+        // 1. Actual Donor On-Chain TXID (never fall back to internal TIP-CRYPTO-... reference)
+        $donorTxid = '';
+        $colTxid = trim((string)($tip['txid'] ?? ''));
+        if ($colTxid !== '' && !str_starts_with(strtoupper($colTxid), 'TIP-CRYPTO-')) {
+            $donorTxid = $colTxid;
+        }
+        if ($donorTxid === '' && preg_match('/TXID:\s*([^|\r\n]+)/i', $message, $m)) {
+            $parsed = trim($m[1]);
+            if ($parsed !== '' && !str_starts_with(strtoupper($parsed), 'TIP-CRYPTO-')) {
+                $donorTxid = $parsed;
+            }
+        }
+
+        // 2. Currency
+        $currency = strtoupper(trim((string)($tip['currency'] ?? '')));
+        if ($currency === '' && preg_match('/Currency:\s*([^|\r\n]+)/i', $message, $cm)) {
+            $currency = strtoupper(trim($cm[1]));
+        }
+        if ($currency === '') {
+            $pm = strtolower(trim((string)($tip['payment_method'] ?? 'crypto_usdt')));
+            $currency = strtoupper(str_replace('crypto_', '', $pm)) ?: 'USDT';
+        }
+
+        // 3. Target page URL
+        $targetUrl = trim((string)($tip['target_url'] ?? $tip['article_url'] ?? ''));
+        if ($targetUrl === '' && preg_match('/Target:\s*([^|\r\n]+)/i', $message, $tm)) {
+            $targetUrl = trim($tm[1]);
+        }
+
+        // 4. Normalized status
+        $rawStatus = strtolower(trim((string)($tip['status'] ?? '')));
+        $status = $rawStatus !== '' ? $rawStatus : 'pending';
+
+        return [
+            'platform_ref' => $platformRef,
+            'txid' => $donorTxid,
+            'currency' => $currency,
+            'target_url' => $targetUrl,
+            'status' => $status
+        ];
+    }
+
     public function verifySubmissionTxidOnChain(Request $request): void {
         $id = (int)$request->post('id', 0);
         $entityType = strtolower(trim((string)$request->post('entity_type', 'sponsored')));
@@ -3510,10 +3607,27 @@ class AdminController {
                 Response::json(['success' => false, 'message' => "Creator tip #{$id} not found."], 404);
                 return;
             }
-            $coin = strtoupper(trim((string)(!empty($tip['currency']) ? $tip['currency'] : str_replace('crypto_', '', (string)($tip['payment_method'] ?? 'USDT')))));
-            $txid = trim((string)($tip['txid'] ?? $tip['reference_no'] ?? ''));
+            $meta = $this->extractTipOnChainMeta($tip);
+            $coin = $meta['currency'];
+            $txid = $meta['txid'];
+            $platformRef = $meta['platform_ref'];
             $grossUsd = !empty($tip['gross_amount']) ? (float)$tip['gross_amount'] : (float)($tip['amount_usd'] ?? 0);
-            $res = \App\Core\TransactionVerifier::verify($coin, $txid, $grossUsd);
+
+            if ($txid === '') {
+                $res = [
+                    'status' => 'not_found',
+                    'confirmations' => 0,
+                    'explorer_url' => '#',
+                    'message' => 'No on-chain blockchain TXID was provided by the donor for this tip' . ($platformRef !== '' ? " (Platform Ref: {$platformRef})." : '.'),
+                    'raw_data' => [
+                        'platform_ref' => $platformRef,
+                        'donor_txid' => null,
+                        'note' => 'Internal platform reference IDs (TIP-CRYPTO-...) are for internal tracking/filtering and cannot be queried on public blockchains.'
+                    ]
+                ];
+            } else {
+                $res = \App\Core\TransactionVerifier::verify($coin, $txid, $grossUsd);
+            }
 
             Response::json([
                 'success' => true,
@@ -3523,7 +3637,9 @@ class AdminController {
                     'title' => 'Creator Tip to ' . ($tip['author_name'] ?? ('Author #' . ($tip['author_id'] ?? ''))),
                     'amount_usd' => $grossUsd,
                     'coin' => $coin,
-                    'status' => $tip['status'] ?? 'pending'
+                    'txid' => $txid,
+                    'platform_ref' => $platformRef,
+                    'status' => $meta['status']
                 ],
                 'verification' => $res
             ]);

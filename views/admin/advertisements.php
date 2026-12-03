@@ -532,21 +532,118 @@
 
 <!-- TAB 4: CREATOR TIPS & PAYOUTS LEDGER -->
 <?php else: ?>
+  <?php
+    $tipFilterQ = (string)($tipFilters['q'] ?? '');
+    $tipFilterStatus = (string)($tipFilters['status'] ?? 'all');
+    $tipFilterCurrency = (string)($tipFilters['currency'] ?? 'ALL');
+    $totalTipsAll = (int)($authorTipsTotalCount ?? count($authorTips ?? []));
+  ?>
+  <style>
+    .tips-filter-bar {
+      display: flex;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 0.9rem 1rem;
+      margin-bottom: 1.15rem;
+      border-radius: 10px;
+      background: var(--admin-bg-base);
+      border: 1px solid var(--admin-border-subtle);
+    }
+    .tips-ref-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      font-family: var(--admin-font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.16rem 0.45rem;
+      border-radius: 5px;
+      background: rgba(99, 102, 241, 0.12);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      cursor: pointer;
+    }
+    [data-theme="light"] .tips-ref-pill,
+    .theme-light .tips-ref-pill {
+      background: rgba(99, 102, 241, 0.08);
+      color: #4f46e5;
+      border-color: rgba(99, 102, 241, 0.25);
+    }
+    .tips-txid-pill {
+      display: inline-block;
+      font-family: var(--admin-font-mono);
+      font-size: 0.72rem;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      padding: 0.15rem 0.45rem;
+      border-radius: 5px;
+      max-width: 155px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    [data-theme="light"] .tips-txid-pill,
+    .theme-light .tips-txid-pill {
+      color: #0284c7;
+      background: rgba(2, 132, 199, 0.08);
+      border-color: rgba(2, 132, 199, 0.22);
+    }
+  </style>
+
   <div class="admin-table-wrap" style="padding: 1.5rem; margin-bottom: 2rem;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
       <div>
         <h3 style="font-size: 1.15rem; color: var(--admin-text-primary); margin: 0 0 0.2rem 0;">🪙 Incoming Creator Tips Verification Queue</h3>
-        <p style="color: var(--admin-text-secondary); font-size: 0.82rem; margin: 0;">Verify tip crypto transaction hashes (TXIDs) live on-chain, inspect confirmations, and approve/credit or reject tips directly.</p>
+        <p style="color: var(--admin-text-secondary); font-size: 0.82rem; margin: 0;">Search/filter by internal Platform Ref ID (<code>TIP-CRYPTO-...</code>) and verify the donor's actual on-chain TXID live against blockchain nodes.</p>
       </div>
-      <span class="admin-pill-badge badge-cyan"><?= count($authorTips ?? []) ?> Total Tips Logged</span>
+      <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+        <span class="admin-pill-badge badge-cyan" id="tipsVisibleCountBadge">
+          <?= count($authorTips ?? []) ?> / <?= $totalTipsAll ?> Tips
+        </span>
+      </div>
     </div>
 
-    <table class="admin-table">
+    <!-- Search & Filter Bar (Platform Ref ID, Donor TXID, Status, Currency) -->
+    <form method="GET" action="<?= url('/admin/advertisements') ?>" class="tips-filter-bar" id="tipsFilterForm">
+      <input type="hidden" name="tab" value="tips">
+      <div style="flex: 1 1 280px; position: relative;">
+        <input type="text"
+               id="tipSearchInput"
+               name="tip_q"
+               value="<?= htmlspecialchars($tipFilterQ) ?>"
+               placeholder="Search Platform Ref (TIP-CRYPTO-...), Donor TXID (0x...), creator, or donor..."
+               class="admin-input"
+               style="width: 100%; font-size: 0.82rem;"
+               oninput="filterTipsTableLive()">
+      </div>
+      <select name="tip_status" id="tipStatusFilter" class="admin-input" style="width: auto; min-width: 150px; font-size: 0.82rem;" onchange="filterTipsTableLive()">
+        <option value="all" <?= $tipFilterStatus === 'all' ? 'selected' : '' ?>>All Statuses</option>
+        <option value="pending" <?= $tipFilterStatus === 'pending' ? 'selected' : '' ?>>Pending Verification</option>
+        <option value="completed" <?= $tipFilterStatus === 'completed' ? 'selected' : '' ?>>Completed / Verified</option>
+        <option value="refunded" <?= $tipFilterStatus === 'refunded' ? 'selected' : '' ?>>Rejected / Refunded</option>
+      </select>
+      <select name="tip_currency" id="tipCurrencyFilter" class="admin-input" style="width: auto; min-width: 120px; font-size: 0.82rem;" onchange="filterTipsTableLive()">
+        <option value="ALL" <?= $tipFilterCurrency === 'ALL' ? 'selected' : '' ?>>All Coins</option>
+        <option value="USDT" <?= $tipFilterCurrency === 'USDT' ? 'selected' : '' ?>>USDT</option>
+        <option value="ETH" <?= $tipFilterCurrency === 'ETH' ? 'selected' : '' ?>>ETH</option>
+        <option value="SOL" <?= $tipFilterCurrency === 'SOL' ? 'selected' : '' ?>>SOL</option>
+        <option value="BTC" <?= $tipFilterCurrency === 'BTC' ? 'selected' : '' ?>>BTC</option>
+      </select>
+      <button type="submit" class="admin-btn admin-btn-primary admin-btn-sm">Filter</button>
+      <?php if ($tipFilterQ !== '' || $tipFilterStatus !== 'all' || $tipFilterCurrency !== 'ALL'): ?>
+        <a href="<?= url('/admin/advertisements?tab=tips') ?>" class="admin-btn admin-btn-outline admin-btn-sm">Reset</a>
+      <?php endif; ?>
+    </form>
+
+    <table class="admin-table" id="incomingTipsTable">
       <thead>
         <tr>
-          <th>Creator Recipient</th>
+          <th>Platform Ref &amp; Recipient</th>
           <th>Amount &amp; Split (5% Fee)</th>
-          <th>Crypto TXID &amp; On-Chain Check</th>
+          <th>Donor On-Chain TXID &amp; Verification</th>
           <th>Logged At</th>
           <th>Status</th>
           <th style="width: 220px; text-align: right;">Review Action</th>
@@ -559,26 +656,63 @@
               $grossVal = !empty($tip['gross_amount']) ? (float)$tip['gross_amount'] : (float)($tip['amount_usd'] ?? 0);
               $feeVal = !empty($tip['platform_fee']) ? (float)$tip['platform_fee'] : (float)($tip['platform_fee_usd'] ?? round($grossVal * 0.05, 2));
               $netVal = !empty($tip['net_author_amount']) ? (float)$tip['net_author_amount'] : (float)($tip['net_amount_usd'] ?? round($grossVal * 0.95, 2));
-              $currVal = strtoupper(trim((string)(!empty($tip['currency']) ? $tip['currency'] : str_replace('crypto_', '', (string)($tip['payment_method'] ?? 'USDT')))));
-              $tipTxid = trim((string)($tip['txid'] ?? $tip['reference_no'] ?? ''));
+              $currVal = strtoupper(trim((string)($tip['resolved_currency'] ?? $tip['currency'] ?? str_replace('crypto_', '', (string)($tip['payment_method'] ?? 'USDT')))));
+              $platformRef = trim((string)($tip['platform_ref'] ?? $tip['reference_no'] ?? ''));
+              $donorTxid = trim((string)($tip['donor_txid'] ?? ''));
+              if ($donorTxid === '' && !empty($tip['txid']) && !str_starts_with(strtoupper((string)$tip['txid']), 'TIP-CRYPTO-')) {
+                  $donorTxid = trim((string)$tip['txid']);
+              }
+              if ($donorTxid === '' && preg_match('/TXID:\s*([^|\r\n]+)/i', (string)($tip['message'] ?? ''), $txm)) {
+                  $cand = trim($txm[1]);
+                  if (!str_starts_with(strtoupper($cand), 'TIP-CRYPTO-')) {
+                      $donorTxid = $cand;
+                  }
+              }
+              $targetUrl = trim((string)($tip['resolved_target_url'] ?? $tip['target_url'] ?? $tip['article_url'] ?? ''));
               $tipExplorerUrl = '#';
-              if ($currVal === 'BTC') $tipExplorerUrl = 'https://mempool.space/tx/' . urlencode($tipTxid);
-              elseif ($currVal === 'SOL') $tipExplorerUrl = 'https://solscan.io/tx/' . urlencode($tipTxid);
-              elseif ($currVal === 'TRX' || str_starts_with($tipTxid, 'T')) $tipExplorerUrl = 'https://tronscan.org/#/transaction/' . urlencode($tipTxid);
-              else $tipExplorerUrl = 'https://etherscan.io/tx/' . urlencode($tipTxid);
+              if ($donorTxid !== '') {
+                  if ($currVal === 'BTC') $tipExplorerUrl = 'https://mempool.space/tx/' . urlencode($donorTxid);
+                  elseif ($currVal === 'SOL') $tipExplorerUrl = 'https://solscan.io/tx/' . urlencode($donorTxid);
+                  elseif ($currVal === 'TRX' || str_starts_with($donorTxid, 'T')) $tipExplorerUrl = 'https://tronscan.org/#/transaction/' . urlencode($donorTxid);
+                  else $tipExplorerUrl = 'https://etherscan.io/tx/' . urlencode($donorTxid);
+              }
 
-              $isCompleted = ($tip['status'] === 'completed' || $tip['status'] === 'verified');
-              $isRejected = ($tip['status'] === 'refunded' || $tip['status'] === 'rejected');
+              $normStatus = strtolower(trim((string)($tip['normalized_status'] ?? $tip['status'] ?? 'pending'))) ?: 'pending';
+              $isCompleted = ($normStatus === 'completed' || $normStatus === 'verified');
+              $isRejected = ($normStatus === 'refunded' || $normStatus === 'rejected');
+              $rowStatusKey = $isCompleted ? 'completed' : ($isRejected ? 'refunded' : 'pending');
+              $searchBlob = strtolower(implode(' ', [
+                  '#' . (int)$tip['id'],
+                  $platformRef,
+                  $donorTxid,
+                  (string)($tip['author_name'] ?? ''),
+                  (string)($tip['author_username'] ?? ''),
+                  (string)($tip['tipper_name'] ?? ''),
+                  $currVal
+              ]));
             ?>
-            <tr>
+            <tr class="tip-queue-row"
+                data-search="<?= htmlspecialchars($searchBlob, ENT_QUOTES, 'UTF-8') ?>"
+                data-status="<?= htmlspecialchars($rowStatusKey) ?>"
+                data-currency="<?= htmlspecialchars($currVal) ?>">
               <td>
-                <strong style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></strong>
-                <?php if (!empty($tip['tipper_name'])): ?>
-                  <div style="font-size: 0.74rem; color: var(--admin-text-secondary);">From: <?= htmlspecialchars($tip['tipper_name']) ?></div>
+                <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.25rem;">
+                  <strong style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></strong>
+                  <span style="font-size: 0.7rem; color: var(--admin-text-secondary);">#<?= (int)$tip['id'] ?></span>
+                </div>
+                <?php if ($platformRef !== ''): ?>
+                  <div style="margin-bottom: 0.2rem;">
+                    <span class="tips-ref-pill" onclick="filterByPlatformRef(<?= htmlspecialchars(json_encode($platformRef), ENT_QUOTES, 'UTF-8') ?>)" title="Internal Platform Ref ID — click to filter by this ref">
+                      🔖 <?= htmlspecialchars($platformRef) ?>
+                    </span>
+                  </div>
                 <?php endif; ?>
-                <?php if (!empty($tip['article_url'])): ?>
+                <?php if (!empty($tip['tipper_name'])): ?>
+                  <div style="font-size: 0.74rem; color: var(--admin-text-secondary);">Donor: <?= htmlspecialchars($tip['tipper_name']) ?></div>
+                <?php endif; ?>
+                <?php if ($targetUrl !== ''): ?>
                   <div style="font-size: 0.74rem; margin-top: 0.15rem;">
-                    <a href="<?= htmlspecialchars($tip['article_url']) ?>" target="_blank" style="color: #38bdf8; text-decoration: none;">View Source Page ↗</a>
+                    <a href="<?= htmlspecialchars($targetUrl) ?>" target="_blank" style="color: #38bdf8; text-decoration: none;">View Source Page ↗</a>
                   </div>
                 <?php endif; ?>
               </td>
@@ -592,14 +726,21 @@
               </td>
               <td>
                 <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
-                  <code style="font-size: 0.72rem; color: #38bdf8; background: rgba(56,189,248,0.08); padding: 0.15rem 0.4rem; border-radius: 4px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block;" title="<?= htmlspecialchars($tipTxid ?: 'N/A') ?>">
-                    <?= htmlspecialchars($tipTxid ?: 'N/A') ?>
-                  </code>
-                  <button type="button" onclick="openOnChainInspector(<?= (int)$tip['id'] ?>, '<?= htmlspecialchars(addslashes($currVal)) ?>', '<?= htmlspecialchars(addslashes($tipTxid)) ?>', <?= $grossVal ?>, 'tip')" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.45rem; color: #38bdf8; border-color: rgba(56,189,248,0.35);" title="Verify Tip Transaction Live On-Chain">
+                  <?php if ($donorTxid !== ''): ?>
+                    <code class="tips-txid-pill" title="Donor On-Chain TXID: <?= htmlspecialchars($donorTxid) ?>">
+                      <?= htmlspecialchars($donorTxid) ?>
+                    </code>
+                    <button type="button" onclick="copyTextQuick(<?= htmlspecialchars(json_encode($donorTxid), ENT_QUOTES, 'UTF-8') ?>, this)" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.65rem; padding: 0.12rem 0.35rem;" title="Copy Donor TXID">
+                      📋
+                    </button>
+                  <?php else: ?>
+                    <span class="admin-pill-badge badge-warning" style="font-size: 0.68rem;">No On-Chain TXID</span>
+                  <?php endif; ?>
+                  <button type="button" onclick="openOnChainInspector(<?= (int)$tip['id'] ?>, <?= htmlspecialchars(json_encode($currVal), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($donorTxid), ENT_QUOTES, 'UTF-8') ?>, <?= $grossVal ?>, 'tip', <?= htmlspecialchars(json_encode($platformRef), ENT_QUOTES, 'UTF-8') ?>)" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.45rem; color: #38bdf8; border-color: rgba(56,189,248,0.35);" title="Verify Donor's On-Chain TXID Live">
                     ⚡ Verify On-Chain
                   </button>
-                  <?php if ($tipTxid !== ''): ?>
-                    <a href="<?= htmlspecialchars($tipExplorerUrl) ?>" target="_blank" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.35rem; color: #818cf8;" title="Open in Blockchain Explorer">
+                  <?php if ($donorTxid !== '' && $tipExplorerUrl !== '#'): ?>
+                    <a href="<?= htmlspecialchars($tipExplorerUrl) ?>" target="_blank" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.35rem; color: #818cf8;" title="Open Donor TXID in Blockchain Explorer">
                       ↗
                     </a>
                   <?php endif; ?>
@@ -636,20 +777,21 @@
 
                 <!-- Tip Details Modal -->
                 <div id="tipModal_<?= (int)$tip['id'] ?>" class="admin-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 10000; align-items: center; justify-content: center; text-align: left;" onclick="if(event.target === this) this.style.display='none'">
-                  <div class="admin-modal-content" style="background: var(--admin-card-bg); border: 1px solid var(--admin-border-subtle); border-radius: 12px; width: 100%; max-width: 580px; padding: 1.75rem; position: relative;">
+                  <div class="admin-modal-content" style="background: var(--admin-card-bg); border: 1px solid var(--admin-border-subtle); border-radius: 12px; width: 100%; max-width: 600px; padding: 1.75rem; position: relative;">
                     <button type="button" onclick="this.closest('.admin-modal').style.display='none'" style="position: absolute; top: 1rem; right: 1rem; background: transparent; border: none; color: var(--admin-text-secondary); cursor: pointer; font-size: 1.25rem;">&times;</button>
                     <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--admin-text-primary); font-size: 1.2rem;">Creator Tip Transaction #<?= (int)$tip['id'] ?></h3>
                     <div style="background: var(--admin-bg-surface); padding: 1.15rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.88rem; color: var(--admin-text-secondary); border: 1px solid var(--admin-border-subtle);">
+                      <div style="margin-bottom: 0.55rem;"><strong>Platform Ref ID (Internal):</strong> <code style="color: #818cf8;"><?= htmlspecialchars($platformRef ?: 'N/A') ?></code></div>
+                      <div style="margin-bottom: 0.55rem; word-break: break-all;"><strong>Donor On-Chain TXID:</strong> <code style="color: #38bdf8;"><?= htmlspecialchars($donorTxid ?: 'Not provided') ?></code></div>
                       <div style="margin-bottom: 0.55rem;"><strong>Recipient Author:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></span></div>
-                      <div style="margin-bottom: 0.55rem;"><strong>Sender:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['tipper_name'] ?? 'Anonymous') ?></span></div>
+                      <div style="margin-bottom: 0.55rem;"><strong>Donor:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['tipper_name'] ?? 'Anonymous') ?></span></div>
                       <div style="margin-bottom: 0.55rem;"><strong>Gross Amount:</strong> <span style="color: #38bdf8; font-weight: 700;">$<?= number_format($grossVal, 2) ?> <?= htmlspecialchars($currVal) ?></span></div>
                       <div style="margin-bottom: 0.55rem;"><strong>Platform Fee:</strong> <span style="color: #f59e0b;">-$<?= number_format($feeVal, 2) ?></span></div>
                       <div style="margin-bottom: 0.55rem;"><strong>Net to Author:</strong> <span style="color: #10b981; font-weight: 700;">+$<?= number_format($netVal, 2) ?></span></div>
-                      <div style="margin-bottom: 0.55rem; word-break: break-all;"><strong>TXID / Ref:</strong> <code style="color: #818cf8;"><?= htmlspecialchars($tipTxid ?: 'N/A') ?></code></div>
-                      <div><strong>Status:</strong> <strong style="color: <?= $isCompleted ? '#10b981' : ($isRejected ? '#ef4444' : '#f59e0b') ?>;"><?= strtoupper($tip['status']) ?></strong></div>
+                      <div><strong>Status:</strong> <strong style="color: <?= $isCompleted ? '#10b981' : ($isRejected ? '#ef4444' : '#f59e0b') ?>;"><?= strtoupper($normStatus) ?></strong></div>
                     </div>
                     <div style="display: flex; gap: 0.65rem; justify-content: flex-end; flex-wrap: wrap;">
-                      <button type="button" onclick="this.closest('.admin-modal').style.display='none'; openOnChainInspector(<?= (int)$tip['id'] ?>, '<?= htmlspecialchars(addslashes($currVal)) ?>', '<?= htmlspecialchars(addslashes($tipTxid)) ?>', <?= $grossVal ?>, 'tip');" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #38bdf8;">
+                      <button type="button" onclick="this.closest('.admin-modal').style.display='none'; openOnChainInspector(<?= (int)$tip['id'] ?>, <?= htmlspecialchars(json_encode($currVal), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($donorTxid), ENT_QUOTES, 'UTF-8') ?>, <?= $grossVal ?>, 'tip', <?= htmlspecialchars(json_encode($platformRef), ENT_QUOTES, 'UTF-8') ?>);" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #38bdf8;">
                         ⚡ Verify On-Chain
                       </button>
                       <?php if (!$isCompleted): ?>
@@ -669,7 +811,7 @@
             </tr>
           <?php endforeach; ?>
         <?php else: ?>
-          <tr><td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--admin-text-secondary);">No creator tips logged yet.</td></tr>
+          <tr><td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--admin-text-secondary);">No creator tips match your current filter.</td></tr>
         <?php endif; ?>
       </tbody>
     </table>
@@ -771,17 +913,27 @@
 
     <!-- Meta Details Summary -->
     <div style="background: var(--admin-bg-base); padding: 1rem; border-radius: 8px; border: 1px solid var(--admin-border-main); margin-bottom: 1.25rem; font-size: 0.85rem;">
-      <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem;">
+      <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
         <span style="color: var(--admin-text-secondary);">Submission ID:</span>
         <strong id="inspector_sub_id" style="color: var(--admin-text-primary);">-</strong>
       </div>
-      <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem;">
+      <div id="inspector_ref_row" style="display: none; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; gap: 0.5rem;">
+        <span style="color: var(--admin-text-secondary);">Platform Ref ID (Internal):</span>
+        <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
+          <code id="inspector_platform_ref" style="font-size: 0.75rem; color: #818cf8; font-weight: 700;">-</code>
+          <button type="button" onclick="copyTextQuick(document.getElementById('inspector_platform_ref').innerText, this)" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.62rem; padding: 0.08rem 0.3rem;" title="Copy Platform Ref ID">📋</button>
+        </span>
+      </div>
+      <div style="display: flex; justify-content: space-between; margin-bottom: 0.45rem;">
         <span style="color: var(--admin-text-secondary);">Currency / Expected Amount:</span>
         <strong style="color: #10b981; font-family: var(--admin-font-mono);"><span id="inspector_coin">-</span> &bull; <span id="inspector_amount">-</span></strong>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="color: var(--admin-text-secondary);">Provided TXID:</span>
-        <code id="inspector_txid" style="font-size: 0.75rem; color: #38bdf8; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">-</code>
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+        <span style="color: var(--admin-text-secondary);">Donor On-Chain TXID:</span>
+        <span style="display: inline-flex; align-items: center; gap: 0.35rem; max-width: 380px;">
+          <code id="inspector_txid" style="font-size: 0.75rem; color: #38bdf8; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block;">-</code>
+          <button type="button" onclick="copyTextQuick(document.getElementById('inspector_txid').innerText, this)" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.62rem; padding: 0.08rem 0.3rem;" title="Copy Donor TXID">📋</button>
+        </span>
       </div>
     </div>
 
@@ -908,16 +1060,85 @@ function openProcessPayoutModal(id, amount, wallet) {
   document.getElementById('processPayoutModal').style.display = 'flex';
 }
 
+function copyTextQuick(text, btn) {
+  if (!text || text === '-' || text === 'Not provided') return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      if (btn) {
+        const orig = btn.innerText;
+        btn.innerText = '✓';
+        setTimeout(() => { btn.innerText = orig; }, 1200);
+      }
+    }).catch(() => {});
+  }
+}
+
+function filterByPlatformRef(refNo) {
+  const input = document.getElementById('tipSearchInput');
+  if (input) {
+    input.value = refNo || '';
+    filterTipsTableLive();
+    input.focus();
+  }
+}
+
+function filterTipsTableLive() {
+  const qEl = document.getElementById('tipSearchInput');
+  const stEl = document.getElementById('tipStatusFilter');
+  const curEl = document.getElementById('tipCurrencyFilter');
+  const rows = document.querySelectorAll('#incomingTipsTable tbody tr.tip-queue-row');
+  if (!rows.length) return;
+
+  const q = (qEl ? qEl.value : '').trim().toLowerCase();
+  const st = (stEl ? stEl.value : 'all').toLowerCase();
+  const cur = (curEl ? curEl.value : 'ALL').toUpperCase();
+
+  let visible = 0;
+  rows.forEach(row => {
+    const blob = row.getAttribute('data-search') || '';
+    const rStatus = row.getAttribute('data-status') || '';
+    const rCur = (row.getAttribute('data-currency') || '').toUpperCase();
+
+    const okQ = !q || blob.indexOf(q) !== -1;
+    const okSt = (st === 'all') || (rStatus === st);
+    const okCur = (cur === 'ALL') || (rCur === cur);
+
+    if (okQ && okSt && okCur) {
+      row.style.display = '';
+      visible++;
+    } else {
+      row.style.display = 'none';
+    }
+  });
+
+  const badge = document.getElementById('tipsVisibleCountBadge');
+  if (badge) {
+    badge.innerText = visible + ' / ' + rows.length + ' Tips';
+  }
+}
+
 // Forensic On-Chain Transaction Inspector (Supports both Sponsored Submissions & Creator Tips)
-async function openOnChainInspector(subId, coin, txid, amountUsd, entityType) {
+async function openOnChainInspector(subId, coin, txid, amountUsd, entityType, platformRef) {
   const kind = (entityType === 'tip') ? 'tip' : 'sponsored';
   const modal = document.getElementById('onChainInspectorModal');
   modal.style.display = 'flex';
   document.getElementById('inspector_sub_id').innerText = (kind === 'tip' ? 'Tip #' : 'Sponsored #') + subId;
   document.getElementById('inspector_coin').innerText = coin;
   document.getElementById('inspector_amount').innerText = '$' + parseFloat(amountUsd || 0).toFixed(2) + ' USD';
-  document.getElementById('inspector_txid').innerText = txid || 'N/A';
-  document.getElementById('inspector_txid').title = txid || 'N/A';
+  document.getElementById('inspector_txid').innerText = txid || 'Not provided';
+  document.getElementById('inspector_txid').title = txid || 'Not provided';
+
+  const refRow = document.getElementById('inspector_ref_row');
+  const refEl = document.getElementById('inspector_platform_ref');
+  if (refRow && refEl) {
+    if (platformRef && String(platformRef).trim() !== '') {
+      refRow.style.display = 'flex';
+      refEl.innerText = platformRef;
+    } else {
+      refRow.style.display = 'none';
+      refEl.innerText = '-';
+    }
+  }
 
   const approveForm = document.getElementById('inspectorApproveForm');
   const rejectForm = document.getElementById('inspectorRejectForm');
@@ -960,6 +1181,19 @@ async function openOnChainInspector(subId, coin, txid, amountUsd, entityType) {
     loading.style.display = 'none';
     content.style.display = 'block';
 
+    // Sync exact server-resolved donor TXID and internal Platform Ref ID
+    if (data && data.submission) {
+      if (data.submission.txid !== undefined) {
+        const resolvedTx = data.submission.txid || 'Not provided';
+        document.getElementById('inspector_txid').innerText = resolvedTx;
+        document.getElementById('inspector_txid').title = resolvedTx;
+      }
+      if (refRow && refEl && data.submission.platform_ref) {
+        refRow.style.display = 'flex';
+        refEl.innerText = data.submission.platform_ref;
+      }
+    }
+
     if (data.success && data.verification) {
       const v = data.verification;
       const badge = document.getElementById('inspector_status_badge');
@@ -978,7 +1212,16 @@ async function openOnChainInspector(subId, coin, txid, amountUsd, entityType) {
       }
 
       document.getElementById('inspector_message').innerText = v.message || 'Transaction details retrieved.';
-      document.getElementById('inspector_explorer_link').href = v.explorer_url || '#';
+      const expLink = document.getElementById('inspector_explorer_link');
+      if (expLink) {
+        if (v.explorer_url && v.explorer_url !== '#') {
+          expLink.href = v.explorer_url;
+          expLink.style.display = 'inline-flex';
+        } else {
+          expLink.href = '#';
+          expLink.style.display = 'none';
+        }
+      }
       document.getElementById('inspector_raw_data').innerText = JSON.stringify(v.raw_data || v, null, 2);
     } else {
       document.getElementById('inspector_status_badge').className = 'admin-pill-badge badge-danger';
