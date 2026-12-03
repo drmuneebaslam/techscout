@@ -301,12 +301,44 @@ class DirectoryController {
         }
 
         $adDirectUrl = 'https://omg10.com/4/11737440';
+        $vaultSettings = [];
         try {
-            $adRow = Database::fetch("SELECT key_value FROM site_settings WHERE key_name = 'ad_direct_link_url' OR key_name = 'ad_popunder_url'");
-            if (!empty($adRow['key_value'])) {
-                $adDirectUrl = $adRow['key_value'];
+            $sRows = Database::query("SELECT key_name, key_value FROM site_settings WHERE key_name IN ('ad_direct_link_url', 'ad_direct_link_rotation_urls', 'ad_popunder_url', 'prompt_copy_ad_enabled', 'prompt_copy_ad_rotation_mode', 'prompt_copy_ad_cooldown_mode', 'prompt_copy_ad_respect_exemptions', 'prompt_vault_blur_enabled', 'prompt_vault_visible_pct', 'prompt_vault_anticopy_enabled', 'prompt_vault_unlock_on_click', 'prompt_vault_btn_label', 'prompt_vault_copied_label', 'prompt_vault_hint_text')");
+            foreach ($sRows as $sr) {
+                $vaultSettings[$sr['key_name']] = $sr['key_value'];
+            }
+            if (!empty($vaultSettings['ad_direct_link_url'])) {
+                $adDirectUrl = trim((string)$vaultSettings['ad_direct_link_url']);
+            } elseif (!empty($vaultSettings['ad_popunder_url'])) {
+                $adDirectUrl = trim((string)$vaultSettings['ad_popunder_url']);
             }
         } catch (\Throwable $e) {}
+
+        $rotationPool = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)($vaultSettings['ad_direct_link_rotation_urls'] ?? '')) ?: []), fn($u) => $u !== '' && filter_var($u, FILTER_VALIDATE_URL)));
+        $adUrlsPool = array_values(array_unique(array_filter(array_merge([$adDirectUrl], $rotationPool))));
+
+        $copyAdEnabled = ($vaultSettings['prompt_copy_ad_enabled'] ?? '1') === '1';
+        $respectExemptions = ($vaultSettings['prompt_copy_ad_respect_exemptions'] ?? '0') === '1';
+        if ($copyAdEnabled && $respectExemptions && class_exists(\App\Core\AdRenderer::class) && method_exists(\App\Core\AdRenderer::class, 'isUserAdExempt')) {
+            if (\App\Core\AdRenderer::isUserAdExempt()) {
+                $copyAdEnabled = false;
+            }
+        }
+
+        $vaultConfig = [
+            'ad_enabled' => $copyAdEnabled,
+            'primary_ad_url' => $adDirectUrl,
+            'ad_urls_pool' => $adUrlsPool,
+            'rotation_mode' => (string)($vaultSettings['prompt_copy_ad_rotation_mode'] ?? 'primary'),
+            'cooldown_mode' => (string)($vaultSettings['prompt_copy_ad_cooldown_mode'] ?? 'every_click'),
+            'blur_enabled' => ($vaultSettings['prompt_vault_blur_enabled'] ?? '1') === '1',
+            'visible_pct' => max(15, min(85, (int)($vaultSettings['prompt_vault_visible_pct'] ?? 38))),
+            'anticopy_enabled' => ($vaultSettings['prompt_vault_anticopy_enabled'] ?? '1') === '1',
+            'unlock_on_click' => ($vaultSettings['prompt_vault_unlock_on_click'] ?? '1') === '1',
+            'btn_label' => trim((string)($vaultSettings['prompt_vault_btn_label'] ?? 'Unlock & Copy Full Prompt')) ?: 'Unlock & Copy Full Prompt',
+            'copied_label' => trim((string)($vaultSettings['prompt_vault_copied_label'] ?? 'Prompt Copied to Clipboard!')) ?: 'Prompt Copied to Clipboard!',
+            'hint_text' => trim((string)($vaultSettings['prompt_vault_hint_text'] ?? 'Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.')),
+        ];
 
         $comments = [];
         try {
@@ -323,6 +355,7 @@ class DirectoryController {
             'tipWallets' => $tipWallets,
             'authorData' => $authorData,
             'adDirectUrl' => $adDirectUrl,
+            'vaultConfig' => $vaultConfig,
             'comments' => $comments
         ]);
     }

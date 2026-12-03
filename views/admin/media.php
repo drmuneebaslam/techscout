@@ -14,6 +14,11 @@
     </div>
 
     <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+      <form action="<?= url('/admin/media/sync') ?>" method="POST" style="margin: 0;">
+        <button type="submit" class="ts-btn ts-btn-outline ts-btn-sm" style="color: #10b981; border-color: rgba(16,185,129,0.38); font-weight: 700;" title="Scan storage/uploads (including webhook downloads) and register any unindexed files">
+          <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i> Sync Webhook &amp; Storage Files
+        </button>
+      </form>
       <button type="button" onclick="openUploadModal()" class="ts-btn ts-btn-primary ts-btn-sm" style="background: linear-gradient(135deg, #6366f1, #38bdf8); font-weight: 700;">
         <i data-lucide="upload-cloud"></i> Upload New Media 🚀
       </button>

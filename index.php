@@ -515,6 +515,7 @@ $router->post('/admin/homepage/save', [AdminController::class, 'saveHomepage'], 
 
 // CMS Media Library & DAM
 $router->get('/admin/media', [AdminController::class, 'media'], ['admin']);
+$router->post('/admin/media/sync', [AdminController::class, 'syncMediaLibrary'], ['admin']);
 $router->post('/admin/media/upload', [AdminController::class, 'uploadMedia'], ['admin']);
 $router->post('/admin/media/update/{id}', [AdminController::class, 'updateMedia'], ['admin']);
 $router->post('/admin/media/delete/{id}', [AdminController::class, 'deleteMedia'], ['admin']);

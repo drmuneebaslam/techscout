@@ -467,19 +467,35 @@ try {
       </div>
     </div>
 
-    <!-- PANE 1: Premium Dual-Theme Prompt Vault (Partial Blur, Anti-Copy & 1-Click Ad + Copy) -->
+    <!-- PANE 1: Premium Dual-Theme Prompt Vault (Admin-Controlled Blur, Anti-Copy & 1-Click Ad + Copy) -->
     <?php
+      $vc = array_merge([
+          'ad_enabled' => true,
+          'primary_ad_url' => $adUrl,
+          'ad_urls_pool' => [$adUrl],
+          'rotation_mode' => 'primary',
+          'cooldown_mode' => 'every_click',
+          'blur_enabled' => true,
+          'visible_pct' => 38,
+          'anticopy_enabled' => true,
+          'unlock_on_click' => true,
+          'btn_label' => 'Unlock & Copy Full Prompt',
+          'copied_label' => 'Prompt Copied to Clipboard!',
+          'hint_text' => 'Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.',
+      ], is_array($vaultConfig ?? null) ? $vaultConfig : []);
+
       $rawPromptText = trim((string)($prompt['prompt_template'] ?? ''));
       $promptWordCount = str_word_count($rawPromptText);
       $promptCharCount = mb_strlen($rawPromptText);
+      $visRatio = max(0.15, min(0.85, ((int)$vc['visible_pct']) / 100));
 
-      // Clean initial PHP split (~38% visible teaser, ~62% blurred locked remainder)
+      // Split according to admin-configured visible percentage when blur lock is enabled
       $visiblePreviewText = $rawPromptText;
       $lockedHiddenText = '';
-      if ($promptCharCount > 80) {
-          $splitTarget = (int)max(90, min(260, round($promptCharCount * 0.38)));
+      if (!empty($vc['blur_enabled']) && $promptCharCount > 80) {
+          $splitTarget = (int)max(70, min($promptCharCount - 25, round($promptCharCount * $visRatio)));
           $spacePos = mb_strpos($rawPromptText, ' ', $splitTarget);
-          $splitAt = ($spacePos !== false && $spacePos < $promptCharCount - 20) ? $spacePos : $splitTarget;
+          $splitAt = ($spacePos !== false && $spacePos < $promptCharCount - 15) ? $spacePos : $splitTarget;
           $visiblePreviewText = rtrim(mb_substr($rawPromptText, 0, $splitAt));
           $lockedHiddenText = ltrim(mb_substr($rawPromptText, $splitAt));
       }
@@ -588,19 +604,16 @@ try {
         background: rgba(6, 10, 20, 0.85);
         padding: 1.35rem 1.45rem;
         overflow: hidden;
+        transition: border-color 0.3s ease;
+      }
+      .ts-vault-stage.is-anticopy,
+      .ts-vault-stage.is-anticopy * {
         user-select: none !important;
         -webkit-user-select: none !important;
         -moz-user-select: none !important;
         -ms-user-select: none !important;
         -webkit-touch-callout: none !important;
         cursor: default;
-        transition: border-color 0.3s ease;
-      }
-      .ts-vault-stage * {
-        user-select: none !important;
-        -webkit-user-select: none !important;
-        -moz-user-select: none !important;
-        -ms-user-select: none !important;
       }
       .ts-vault-stage.is-unlocked {
         border-color: rgba(16, 185, 129, 0.35);
@@ -879,16 +892,16 @@ try {
             <i data-lucide="file-text" style="width: 12px; height: 12px;"></i>
             <span><?= number_format($promptWordCount) ?> words &bull; <?= number_format($promptCharCount) ?> chars</span>
           </span>
-          <span class="ts-vault-lock-chip" id="vault-status-chip">
-            <i data-lucide="lock" style="width: 12px; height: 12px;"></i>
-            <span id="vault-status-label">Preview Locked</span>
+          <span class="ts-vault-lock-chip <?= empty($vc['blur_enabled']) ? 'is-unlocked' : '' ?>" id="vault-status-chip">
+            <i data-lucide="<?= empty($vc['blur_enabled']) ? 'unlock' : 'lock' ?>" style="width: 12px; height: 12px;"></i>
+            <span id="vault-status-label"><?= empty($vc['blur_enabled']) ? 'Ready to Copy' : 'Preview Locked' ?></span>
           </span>
         </div>
       </div>
 
       <!-- Prompt Protected Stage -->
       <div class="ts-vault-body">
-        <div id="prompt-preview-container" class="ts-vault-stage no-copy-inject" tabindex="0" aria-label="Protected prompt preview">
+        <div id="prompt-preview-container" class="ts-vault-stage <?= !empty($vc['anticopy_enabled']) ? 'is-anticopy' : '' ?> <?= empty($vc['blur_enabled']) ? 'is-unlocked' : '' ?> no-copy-inject" tabindex="0" aria-label="Protected prompt preview">
           <div class="ts-vault-text-flow" id="rendered-prompt-output"><span id="prompt-visible-part"><?= htmlspecialchars($visiblePreviewText) ?></span><?php if ($lockedHiddenText !== ''): ?> <span class="ts-vault-locked-wrap"><span id="prompt-locked-part" class="ts-vault-locked-text"><?= htmlspecialchars($lockedHiddenText) ?></span></span><?php else: ?><span id="prompt-locked-part" class="ts-vault-locked-text"></span><?php endif; ?></div>
 
           <?php if ($lockedHiddenText !== ''): ?>
@@ -897,7 +910,7 @@ try {
                 <span class="ts-vault-lock-dot">
                   <i data-lucide="lock" style="width: 13px; height: 13px;"></i>
                 </span>
-                <span><?= $hiddenPct ?>% Hidden &bull; Unlock &amp; Copy Full Prompt</span>
+                <span><?= $hiddenPct ?>% Hidden &bull; <?= htmlspecialchars($vc['btn_label']) ?></span>
               </button>
             </div>
           <?php endif; ?>
@@ -905,18 +918,22 @@ try {
 
         <!-- Primary Unlock & Copy CTA Bar -->
         <div class="ts-vault-actions">
-          <button type="button" id="btn-copy-prompt" data-prompt-id="<?= (int)$prompt['id'] ?>" data-ad-url="<?= htmlspecialchars($adUrl) ?>" class="ts-vault-copy-btn">
+          <button type="button" id="btn-copy-prompt" data-prompt-id="<?= (int)$prompt['id'] ?>" data-ad-url="<?= htmlspecialchars($vc['primary_ad_url']) ?>" class="ts-vault-copy-btn">
             <span id="copy-btn-icon-wrap" style="display: inline-flex; align-items: center;">
-              <i data-lucide="unlock" style="width: 19px; height: 19px;"></i>
+              <i data-lucide="<?= empty($vc['blur_enabled']) ? 'copy' : 'unlock' ?>" style="width: 19px; height: 19px;"></i>
             </span>
-            <span id="copy-btn-label">Unlock &amp; Copy Full Prompt</span>
+            <span id="copy-btn-label"><?= htmlspecialchars($vc['btn_label']) ?></span>
           </button>
 
           <div class="ts-vault-hint">
-            <span class="ts-vault-guard-tag">
-              <i data-lucide="shield" style="width: 11px; height: 11px;"></i> Direct Copy Protected
-            </span>
-            <span>Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.</span>
+            <?php if (!empty($vc['anticopy_enabled'])): ?>
+              <span class="ts-vault-guard-tag">
+                <i data-lucide="shield" style="width: 11px; height: 11px;"></i> Direct Copy Protected
+              </span>
+            <?php endif; ?>
+            <?php if (!empty($vc['hint_text'])): ?>
+              <span><?= htmlspecialchars($vc['hint_text']) ?></span>
+            <?php endif; ?>
           </div>
         </div>
       </div>
@@ -1473,23 +1490,75 @@ function handleShowcaseImageClick(index) {
     overlay.style.display = 'flex';
 }
 
-// Variable Injector Live Sync + Protected Partial Blur Split
+// Admin-Configured Prompt Vault & Copy Ad Engine
+const TS_VAULT_CFG = <?= json_encode($vc, JSON_UNESCAPED_SLASHES) ?>;
 window.__tsFullPromptText = '';
-let tsPromptUnlocked = false;
+let tsPromptUnlocked = !TS_VAULT_CFG.blur_enabled;
 let tsCopyTelemetrySent = false;
 
 function splitPromptForVault(text) {
     const clean = String(text || '').trim();
-    if (clean.length <= 80) {
+    if (!TS_VAULT_CFG.blur_enabled || clean.length <= 80) {
         return { visible: clean, locked: '' };
     }
-    const target = Math.max(90, Math.min(260, Math.round(clean.length * 0.38)));
+    const ratio = Math.max(0.15, Math.min(0.85, (parseInt(TS_VAULT_CFG.visible_pct, 10) || 38) / 100));
+    const target = Math.max(70, Math.min(clean.length - 25, Math.round(clean.length * ratio)));
     const spaceIdx = clean.indexOf(' ', target);
-    const splitAt = (spaceIdx !== -1 && spaceIdx < clean.length - 20) ? spaceIdx : target;
+    const splitAt = (spaceIdx !== -1 && spaceIdx < clean.length - 15) ? spaceIdx : target;
     return {
         visible: clean.slice(0, splitAt).trimEnd(),
         locked: clean.slice(splitAt).trimStart()
     };
+}
+
+function pickNextCopyAdUrl() {
+    const pool = Array.isArray(TS_VAULT_CFG.ad_urls_pool) && TS_VAULT_CFG.ad_urls_pool.length > 0
+        ? TS_VAULT_CFG.ad_urls_pool
+        : [TS_VAULT_CFG.primary_ad_url || siteAdUrl].filter(Boolean);
+    if (!pool.length) return '';
+
+    const mode = TS_VAULT_CFG.rotation_mode || 'primary';
+    if (mode === 'random' && pool.length > 1) {
+        return pool[Math.floor(Math.random() * pool.length)];
+    }
+    if (mode === 'sequential' && pool.length > 1) {
+        try {
+            const idx = parseInt(localStorage.getItem('ts_copy_ad_seq_idx') || '0', 10) || 0;
+            const chosen = pool[idx % pool.length];
+            localStorage.setItem('ts_copy_ad_seq_idx', String((idx + 1) % pool.length));
+            return chosen;
+        } catch (e) {
+            return pool[0];
+        }
+    }
+    return pool[0];
+}
+
+function shouldLaunchCopyAd(promptId) {
+    if (!TS_VAULT_CFG.ad_enabled) return false;
+    const mode = TS_VAULT_CFG.cooldown_mode || 'every_click';
+    if (mode === 'every_click') return true;
+    try {
+        if (mode === 'once_per_prompt') {
+            const key = 'ts_copy_ad_prompt_' + promptId;
+            if (sessionStorage.getItem(key) === '1') return false;
+            sessionStorage.setItem(key, '1');
+            return true;
+        }
+        if (mode === 'once_per_session') {
+            if (sessionStorage.getItem('ts_copy_ad_session_done') === '1') return false;
+            sessionStorage.setItem('ts_copy_ad_session_done', '1');
+            return true;
+        }
+        const mins = parseInt(mode, 10);
+        if (!isNaN(mins) && mins > 0) {
+            const last = parseInt(localStorage.getItem('ts_copy_ad_last_ts') || '0', 10) || 0;
+            if (Date.now() - last < mins * 60 * 1000) return false;
+            localStorage.setItem('ts_copy_ad_last_ts', String(Date.now()));
+            return true;
+        }
+    } catch (e) {}
+    return true;
 }
 
 function updateRenderedPrompt() {
@@ -1544,13 +1613,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (now - lastGuardToastAt > 2500) {
             lastGuardToastAt = now;
             if (typeof showToast === 'function') {
-                showToast('Direct copying is disabled — click "Unlock & Copy Full Prompt" below!', 'info');
+                showToast('Direct copying is disabled — click "' + (TS_VAULT_CFG.btn_label || 'Unlock & Copy Full Prompt') + '" below!', 'info');
             }
         }
         return false;
     }
 
-    if (previewContainer) {
+    if (previewContainer && TS_VAULT_CFG.anticopy_enabled) {
         ['copy', 'cut', 'contextmenu', 'selectstart', 'dragstart'].forEach(evtName => {
             previewContainer.addEventListener(evtName, notifyCopyProtected);
         });
@@ -1569,40 +1638,44 @@ document.addEventListener('DOMContentLoaded', () => {
             const rawTemplateEl = document.getElementById('raw-prompt-template');
             const textToCopy = window.__tsFullPromptText || (rawTemplateEl ? rawTemplateEl.value.trim() : '');
             const promptId = copyBtn.getAttribute('data-prompt-id');
-            const adUrl = copyBtn.getAttribute('data-ad-url') || siteAdUrl;
 
-            // 1. Open sponsor/ad link in a new tab synchronously on click
-            if (adUrl && adUrl !== '#' && adUrl !== '') {
-                try {
-                    window.open(adUrl, '_blank', 'noopener');
-                } catch (e) {}
-            }
-
-            // 2. Smoothly reveal the blurred remainder of the prompt
-            tsPromptUnlocked = true;
-            if (previewContainer) {
-                previewContainer.classList.add('is-unlocked');
-            }
-            if (statusChip) {
-                statusChip.classList.add('is-unlocked');
-                const lockIcon = statusChip.querySelector('i, svg');
-                if (lockIcon) {
-                    const fresh = document.createElement('i');
-                    fresh.setAttribute('data-lucide', 'unlock');
-                    fresh.style.width = '12px';
-                    fresh.style.height = '12px';
-                    lockIcon.replaceWith(fresh);
+            // 1. Open configured ad link (respecting admin enabled toggle, rotation mode & cooldown)
+            if (shouldLaunchCopyAd(promptId)) {
+                const chosenAdUrl = pickNextCopyAdUrl() || copyBtn.getAttribute('data-ad-url') || siteAdUrl;
+                if (chosenAdUrl && chosenAdUrl !== '#' && chosenAdUrl !== '') {
+                    try {
+                        window.open(chosenAdUrl, '_blank', 'noopener');
+                    } catch (e) {}
                 }
             }
-            if (statusLabel) {
-                statusLabel.textContent = 'Unlocked & Copied';
+
+            // 2. Smoothly reveal the blurred remainder of the prompt if enabled in admin
+            if (TS_VAULT_CFG.unlock_on_click) {
+                tsPromptUnlocked = true;
+                if (previewContainer) {
+                    previewContainer.classList.add('is-unlocked');
+                }
+                if (statusChip) {
+                    statusChip.classList.add('is-unlocked');
+                    const lockIcon = statusChip.querySelector('i, svg');
+                    if (lockIcon) {
+                        const fresh = document.createElement('i');
+                        fresh.setAttribute('data-lucide', 'unlock');
+                        fresh.style.width = '12px';
+                        fresh.style.height = '12px';
+                        lockIcon.replaceWith(fresh);
+                    }
+                }
+                if (statusLabel) {
+                    statusLabel.textContent = 'Unlocked & Copied';
+                }
             }
 
             // 3. Copy complete prompt text to clipboard
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(textToCopy).then(() => {
                     if (typeof showToast === 'function') {
-                        showToast('Full prompt unlocked & copied to clipboard!', 'success');
+                        showToast(TS_VAULT_CFG.copied_label || 'Prompt Copied to Clipboard!', 'success');
                     }
                 }).catch(() => {
                     copyFallback(textToCopy);
@@ -1619,7 +1692,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 iconWrap.innerHTML = '<i data-lucide="check-circle-2" style="width: 19px; height: 19px;"></i>';
             }
             if (labelEl) {
-                labelEl.textContent = 'Prompt Copied to Clipboard!';
+                labelEl.textContent = TS_VAULT_CFG.copied_label || 'Prompt Copied to Clipboard!';
             }
             if (window.lucide) lucide.createIcons();
 

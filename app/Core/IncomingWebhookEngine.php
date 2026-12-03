@@ -828,31 +828,198 @@ class IncomingWebhookEngine {
     }
 
     /**
-     * Download and cache remote image locally
+     * Download and cache remote image locally AND register it in CMS Media Library (`media_files`)
      */
     private static function downloadRemoteImage(string $url, string $subDir = 'webhooks'): string {
         if (!filter_var($url, FILTER_VALIDATE_URL) || str_starts_with($url, '/')) return $url;
-        
-        $uploadDir = dirname(__DIR__, 2) . '/storage/uploads/' . $subDir;
+
+        $safeSubDir = preg_replace('/[^a-zA-Z0-9_-]/', '', $subDir) ?: 'webhooks';
+        $uploadDir = dirname(__DIR__, 2) . '/storage/uploads/' . $safeSubDir;
         if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
-        
+
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
         curl_setopt($ch, CURLOPT_USERAGENT, 'TechScout-Webhook-Ingestion');
         curl_setopt($ch, CURLOPT_TIMEOUT, 15);
         $data = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $contentType = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         curl_close($ch);
-        
-        if ($data) {
-            $ext = pathinfo(parse_url($url, PHP_URL_PATH), PATHINFO_EXTENSION);
-            if (!$ext) $ext = 'webp'; // fallback
+
+        if ($data && ($httpCode === 0 || ($httpCode >= 200 && $httpCode < 400))) {
+            $mimeType = '';
+            if (function_exists('finfo_open')) {
+                $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+                if ($finfo) {
+                    $mimeType = (string)@finfo_buffer($finfo, $data);
+                    @finfo_close($finfo);
+                }
+            }
+            if ($mimeType === '' && $contentType !== '') {
+                $mimeType = trim(explode(';', $contentType)[0]);
+            }
+
+            $rawExt = strtolower(pathinfo((string)parse_url($url, PHP_URL_PATH), PATHINFO_EXTENSION));
+            $ext = preg_replace('/[^a-z0-9]/', '', $rawExt);
+            $mimeToExt = [
+                'image/webp' => 'webp',
+                'image/jpeg' => 'jpg',
+                'image/jpg'  => 'jpg',
+                'image/png'  => 'png',
+                'image/gif'  => 'gif',
+                'image/svg+xml' => 'svg',
+                'image/avif' => 'avif',
+                'video/mp4'  => 'mp4',
+                'video/webm' => 'webm',
+                'audio/mpeg' => 'mp3',
+                'application/pdf' => 'pdf',
+            ];
+            if ($ext === '' || strlen($ext) > 6) {
+                $ext = $mimeToExt[strtolower($mimeType)] ?? 'webp';
+            }
+
             $filename = 'wh_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-            if (file_put_contents($uploadDir . '/' . $filename, $data)) {
-                return '/storage/uploads/' . $subDir . '/' . $filename;
+            $fullDiskPath = $uploadDir . '/' . $filename;
+            if (file_put_contents($fullDiskPath, $data) !== false) {
+                $publicPath = '/storage/uploads/' . $safeSubDir . '/' . $filename;
+                $origBase = basename((string)parse_url($url, PHP_URL_PATH)) ?: $filename;
+                self::registerMediaFile($publicPath, $filename, $origBase, $safeSubDir, strlen($data), $mimeType ?: 'image/webp', 'Auto-imported via Incoming Webhook');
+                return $publicPath;
             }
         }
         return $url;
+    }
+
+    /**
+     * Register a downloaded or stored file inside `media_files` so it appears in CMS Media Library.
+     */
+    public static function registerMediaFile(
+        string $publicPath,
+        string $filename,
+        string $originalName,
+        string $folder = 'webhooks',
+        int $fileSize = 0,
+        string $mimeType = 'image/webp',
+        string $attribution = 'Auto-imported via Incoming Webhook',
+        ?int $userId = null
+    ): bool {
+        try {
+            $normalizedPath = '/' . ltrim(str_replace('\\', '/', $publicPath), '/');
+            $existing = Database::fetchSilent("SELECT id FROM media_files WHERE file_path = ? LIMIT 1", [$normalizedPath]);
+            if ($existing) {
+                return false;
+            }
+
+            $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+            $fileType = 'document';
+            if (str_starts_with($mimeType, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'avif', 'bmp'], true)) {
+                $fileType = 'image';
+            } elseif (str_starts_with($mimeType, 'video/') || in_array($ext, ['mp4', 'webm', 'mov', 'avi'], true)) {
+                $fileType = 'video';
+            } elseif (str_starts_with($mimeType, 'audio/') || in_array($ext, ['mp3', 'wav', 'ogg', 'm4a'], true)) {
+                $fileType = 'audio';
+            }
+
+            $uuid = sprintf(
+                '%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
+                mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff),
+                mt_rand(0, 0x0fff) | 0x4000, mt_rand(0, 0x3fff) | 0x8000,
+                mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff)
+            );
+
+            $safeFolder = preg_replace('/[^a-zA-Z0-9_-]/', '', $folder) ?: 'webhooks';
+            $altText = trim(str_replace(['_', '-'], ' ', pathinfo($originalName, PATHINFO_FILENAME)));
+            if (mb_strlen($altText) > 180) {
+                $altText = mb_substr($altText, 0, 180);
+            }
+
+            Database::execute(
+                "INSERT INTO media_files (uuid, user_id, filename, original_name, file_path, file_type, file_size, mime_type, folder, alt_text, caption, copyright_info, attribution, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                [
+                    $uuid,
+                    $userId ?: 1,
+                    $filename,
+                    mb_substr($originalName, 0, 240),
+                    $normalizedPath,
+                    $fileType,
+                    max(0, $fileSize),
+                    $mimeType ?: 'application/octet-stream',
+                    $safeFolder,
+                    $altText,
+                    '',
+                    'TechScout Asset',
+                    $attribution
+                ]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Scan storage/uploads/ (webhook & content uploads) and assets/uploads/media/ to sync any unindexed files into `media_files`.
+     */
+    public static function syncUploadsToMediaLibrary(?int $actorUserId = null): array {
+        $root = dirname(__DIR__, 2);
+        $scanRoots = [
+            ['disk' => $root . '/storage/uploads', 'web' => '/storage/uploads'],
+            ['disk' => $root . '/assets/uploads/media', 'web' => '/assets/uploads/media'],
+        ];
+
+        $existingPaths = [];
+        try {
+            $rows = Database::querySilent("SELECT file_path FROM media_files");
+            foreach ($rows as $r) {
+                $p = '/' . ltrim(str_replace('\\', '/', (string)($r['file_path'] ?? '')), '/');
+                $existingPaths[$p] = true;
+            }
+        } catch (\Throwable $e) {
+            return ['scanned' => 0, 'added' => 0];
+        }
+
+        $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'avif', 'mp4', 'webm', 'mp3', 'wav', 'ogg', 'pdf', 'zip', 'json', 'csv'];
+        $scanned = 0;
+        $added = 0;
+
+        foreach ($scanRoots as $src) {
+            if (!is_dir($src['disk'])) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($src['disk'], \FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($it as $fileInfo) {
+                if (!$fileInfo->isFile()) continue;
+                $ext = strtolower($fileInfo->getExtension());
+                if (!in_array($ext, $allowedExts, true)) continue;
+
+                $scanned++;
+                $fullPath = $fileInfo->getPathname();
+                $relPath = str_replace('\\', '/', substr($fullPath, strlen($src['disk'])));
+                $webPath = '/' . ltrim($src['web'] . '/' . ltrim($relPath, '/'), '/');
+                if (isset($existingPaths[$webPath])) {
+                    continue;
+                }
+
+                $parts = array_values(array_filter(explode('/', trim($relPath, '/'))));
+                $folder = (count($parts) > 1) ? $parts[0] : 'general';
+                $filename = $fileInfo->getFilename();
+                $size = (int)$fileInfo->getSize();
+                $mime = function_exists('mime_content_type') ? ((string)@mime_content_type($fullPath) ?: 'application/octet-stream') : 'application/octet-stream';
+                $isWebhook = str_starts_with($filename, 'wh_');
+                $attr = $isWebhook ? 'Auto-imported via Incoming Webhook' : 'Synced from Server Storage';
+
+                if (self::registerMediaFile($webPath, $filename, $filename, $folder, $size, $mime, $attr, $actorUserId)) {
+                    $existingPaths[$webPath] = true;
+                    $added++;
+                }
+            }
+        }
+
+        return ['scanned' => $scanned, 'added' => $added];
     }
 
     /**

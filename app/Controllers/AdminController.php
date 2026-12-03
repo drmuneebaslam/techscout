@@ -3217,10 +3217,10 @@ class AdminController {
             $sponsoredSubmissions = Database::query("SELECT s.*, c.name as category_name FROM sponsored_submissions s LEFT JOIN categories c ON s.category_id = c.id ORDER BY s.created_at DESC LIMIT 50");
         } catch (\Throwable $e) {}
 
-        // Platform Pricing & Crypto Wallet Settings
+        // Platform Pricing, Prompt Copy Ad, Vault & Crypto Wallet Settings
         $platformSettings = [];
         try {
-            $settingRows = Database::query("SELECT key_name, key_value FROM site_settings WHERE key_name LIKE 'ad_%' OR key_name LIKE 'platform_wallet_%' OR key_name LIKE 'author_%'");
+            $settingRows = Database::query("SELECT key_name, key_value FROM site_settings WHERE key_name LIKE 'ad_%' OR key_name LIKE 'platform_wallet_%' OR key_name LIKE 'author_%' OR key_name LIKE 'prompt_%' OR key_name LIKE 'pricing_%'");
             foreach ($settingRows as $sr) {
                 $platformSettings[$sr['key_name']] = $sr['key_value'];
             }
@@ -3298,9 +3298,30 @@ class AdminController {
     }
 
     public function saveAdSettings(Request $request): void {
+        $visiblePct = max(15, min(85, (int)$request->post('prompt_vault_visible_pct', 38)));
+        $rotationRaw = trim((string)$request->post('ad_direct_link_rotation_urls', ''));
+        $rotationCleanLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $rotationRaw) ?: []), fn($u) => $u !== '' && filter_var($u, FILTER_VALIDATE_URL)));
+
         $settingsToSave = [
+            // Prompt Copy-Button Ad & Smart Rotation Controls
+            'prompt_copy_ad_enabled' => $request->post('prompt_copy_ad_enabled') ? '1' : '0',
             'ad_direct_link_url' => trim((string)$request->post('ad_direct_link_url', 'https://omg10.com/4/11737440')),
+            'ad_direct_link_rotation_urls' => implode("\n", $rotationCleanLines),
+            'prompt_copy_ad_rotation_mode' => in_array((string)$request->post('prompt_copy_ad_rotation_mode', 'primary'), ['primary', 'random', 'sequential'], true) ? (string)$request->post('prompt_copy_ad_rotation_mode', 'primary') : 'primary',
+            'prompt_copy_ad_cooldown_mode' => in_array((string)$request->post('prompt_copy_ad_cooldown_mode', 'every_click'), ['every_click', 'once_per_prompt', 'once_per_session', '5', '15', '30', '60'], true) ? (string)$request->post('prompt_copy_ad_cooldown_mode', 'every_click') : 'every_click',
+            'prompt_copy_ad_respect_exemptions' => $request->post('prompt_copy_ad_respect_exemptions') ? '1' : '0',
             'ad_popunder_url' => trim((string)$request->post('ad_popunder_url', 'https://omg10.com/4/11737440')),
+
+            // Prompt Vault Security & Teaser Display Controls
+            'prompt_vault_blur_enabled' => $request->post('prompt_vault_blur_enabled') ? '1' : '0',
+            'prompt_vault_visible_pct' => (string)$visiblePct,
+            'prompt_vault_anticopy_enabled' => $request->post('prompt_vault_anticopy_enabled') ? '1' : '0',
+            'prompt_vault_unlock_on_click' => $request->post('prompt_vault_unlock_on_click') ? '1' : '0',
+            'prompt_vault_btn_label' => trim((string)$request->post('prompt_vault_btn_label', 'Unlock & Copy Full Prompt')) ?: 'Unlock & Copy Full Prompt',
+            'prompt_vault_copied_label' => trim((string)$request->post('prompt_vault_copied_label', 'Prompt Copied to Clipboard!')) ?: 'Prompt Copied to Clipboard!',
+            'prompt_vault_hint_text' => trim((string)$request->post('prompt_vault_hint_text', 'Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.')),
+
+            // Sponsorship Tiers, Wallets, Creator Split & Exemptions
             'ad_tier_7_price' => (string)(float)$request->post('ad_tier_7_price', 29.00),
             'ad_tier_30_price' => (string)(float)$request->post('ad_tier_30_price', 89.00),
             'ad_tier_90_price' => (string)(float)$request->post('ad_tier_90_price', 199.00),
@@ -3317,10 +3338,19 @@ class AdminController {
 
         foreach ($settingsToSave as $k => $v) {
             Database::execute("INSERT INTO site_settings (key_name, key_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE key_value = ?", [$k, $v, $v]);
-            Database::execute("INSERT INTO system_settings (key_name, value_content, setting_group) VALUES (?, ?, 'monetization') ON DUPLICATE KEY UPDATE value_content = ?", [$k, $v, $v]);
+            try {
+                Database::execute("INSERT INTO system_settings (key_name, value_content, setting_group) VALUES (?, ?, 'monetization') ON DUPLICATE KEY UPDATE value_content = ?", [$k, $v, $v]);
+            } catch (\Throwable $e) {}
         }
 
-        Session::flash('success', 'Platform advertising tiers and crypto wallet settings saved successfully.');
+        \App\Core\Cache::invalidateTag('settings');
+        AuditLog::log('admin.ad_vault_settings_saved', 'site_settings', 0, [
+            'copy_ad_enabled' => $settingsToSave['prompt_copy_ad_enabled'],
+            'rotation_urls' => count($rotationCleanLines),
+            'vault_blur' => $settingsToSave['prompt_vault_blur_enabled'],
+            'visible_pct' => $visiblePct
+        ]);
+        Session::flash('success', 'Prompt Copy Ad, Vault Controls, Pricing & Wallet settings saved successfully!');
         Response::redirect('/admin/advertisements?tab=settings');
     }
 
@@ -8173,6 +8203,11 @@ class AdminController {
     // CMS MEDIA LIBRARY (DAM)
     // =========================================================================
     public function media(Request $request): void {
+        // Automatically ensure any webhook-downloaded or disk-uploaded assets are indexed into media_files
+        try {
+            \App\Core\IncomingWebhookEngine::syncUploadsToMediaLibrary(Auth::id());
+        } catch (\Throwable $e) {}
+
         $type = (string)$request->query('type', 'all');
         $folder = (string)$request->query('folder', 'all');
 
@@ -8199,7 +8234,7 @@ class AdminController {
 
         // Fetch distinct folders
         $foldersRows = Database::query("SELECT DISTINCT folder FROM media_files WHERE folder IS NOT NULL AND folder != ''");
-        $folders = array_unique(array_merge(['general', 'articles', 'tools', 'avatars', 'banners', 'documents', 'audio'], array_column($foldersRows, 'folder')));
+        $folders = array_unique(array_merge(['general', 'contents', 'prompt_images', 'webhooks', 'articles', 'tools', 'avatars', 'banners', 'ads', 'documents', 'audio'], array_column($foldersRows, 'folder')));
 
         Response::view('admin/media', [
             'title' => 'CMS Media Library & DAM | TechScout Admin',
@@ -8208,6 +8243,23 @@ class AdminController {
             'currentType' => $type,
             'currentFolder' => $folder
         ]);
+    }
+
+    public function syncMediaLibrary(Request $request): void {
+        try {
+            $stats = \App\Core\IncomingWebhookEngine::syncUploadsToMediaLibrary(Auth::id());
+            $added = (int)($stats['added'] ?? 0);
+            $scanned = (int)($stats['scanned'] ?? 0);
+            AuditLog::log('admin.media_synced', 'media_files', 0, $stats);
+            if ($added > 0) {
+                Session::flash('success', "Synced {$added} newly discovered file(s) from storage & webhook directories into Media Library ({$scanned} total scanned).");
+            } else {
+                Session::flash('info', "Media Library is already up to date ({$scanned} storage files verified).");
+            }
+        } catch (\Throwable $e) {
+            Session::flash('error', 'Media sync failed: ' . $e->getMessage());
+        }
+        Response::redirect('/admin/media');
     }
 
     public function uploadMedia(Request $request): void {

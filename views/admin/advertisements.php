@@ -112,7 +112,7 @@
     <?php endif; ?>
   </a>
   <a href="<?= url('/admin/advertisements?tab=settings') ?>" class="ts-subtab-link <?= (($activeTab ?? '') === 'settings') ? 'active' : '' ?>">
-    ⚙️ Platform Pricing &amp; Crypto Wallets
+    ⚡ Copy Ad, Prompt Vault &amp; Pricing
   </a>
   <a href="<?= url('/admin/advertisements?tab=tips') ?>" class="ts-subtab-link <?= (($activeTab ?? '') === 'tips' || ($activeTab ?? '') === 'payouts') ? 'active' : '' ?>">
     💰 Creator Tips &amp; Payouts Ledger
@@ -327,65 +327,295 @@
     </table>
   </div>
 
-<!-- TAB 3: PLATFORM PRICING & CRYPTO WALLETS -->
+<!-- TAB 3: PROMPT COPY AD, VAULT CONTROLS, PRICING & WALLETS -->
 <?php elseif (($activeTab ?? '') === 'settings'): ?>
-  <div class="admin-card" style="padding: 2rem; border-radius: 16px; border: 1px solid var(--admin-border-main); max-width: 900px; margin: 0 auto;">
-    <div style="border-bottom: 1px solid var(--admin-border-main); padding-bottom: 1rem; margin-bottom: 1.5rem;">
-      <h3 style="font-size: 1.35rem; color: var(--admin-text-primary); margin: 0 0 0.35rem 0;">
-        ⚙️ Platform Pricing Engine &amp; Crypto Treasury Wallets
-      </h3>
-      <p style="color: var(--admin-text-secondary); font-size: 0.88rem; margin: 0;">
-        Configure sponsored pricing durations, default direct/popunder ad targets, platform crypto deposit addresses, and author tip split fees.
-      </p>
+  <?php
+    $copyAdEnabled = ($platformSettings['prompt_copy_ad_enabled'] ?? '1') === '1';
+    $copyAdUrl = $platformSettings['ad_direct_link_url'] ?? 'https://omg10.com/4/11737440';
+    $copyAdRotation = $platformSettings['ad_direct_link_rotation_urls'] ?? '';
+    $copyAdRotMode = $platformSettings['prompt_copy_ad_rotation_mode'] ?? 'primary';
+    $copyAdCooldown = $platformSettings['prompt_copy_ad_cooldown_mode'] ?? 'every_click';
+    $copyAdExempt = ($platformSettings['prompt_copy_ad_respect_exemptions'] ?? '0') === '1';
+
+    $vaultBlur = ($platformSettings['prompt_vault_blur_enabled'] ?? '1') === '1';
+    $vaultVisPct = (int)($platformSettings['prompt_vault_visible_pct'] ?? 38);
+    $vaultAntiCopy = ($platformSettings['prompt_vault_anticopy_enabled'] ?? '1') === '1';
+    $vaultUnlockClick = ($platformSettings['prompt_vault_unlock_on_click'] ?? '1') === '1';
+    $vaultBtnLabel = $platformSettings['prompt_vault_btn_label'] ?? 'Unlock & Copy Full Prompt';
+    $vaultCopiedLabel = $platformSettings['prompt_vault_copied_label'] ?? 'Prompt Copied to Clipboard!';
+    $vaultHintText = $platformSettings['prompt_vault_hint_text'] ?? 'Clicking reveals the hidden text, copies the full prompt instantly, and opens a sponsor tab to keep prompts free.';
+  ?>
+  <style>
+    .ad-ctrl-section {
+      background: var(--admin-bg-base);
+      border: 1px solid var(--admin-border-subtle);
+      border-radius: 14px;
+      padding: 1.4rem 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .ad-ctrl-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.1rem;
+      padding-bottom: 0.85rem;
+      border-bottom: 1px solid var(--admin-border-subtle);
+    }
+    .ad-ctrl-title {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--admin-text-primary);
+      margin: 0 0 0.2rem 0;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .ad-ctrl-sub {
+      font-size: 0.8rem;
+      color: var(--admin-text-secondary);
+      margin: 0;
+    }
+    .ad-toggle-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.7rem;
+      padding: 0.85rem 1rem;
+      border-radius: 10px;
+      background: var(--admin-card-bg);
+      border: 1px solid var(--admin-border-subtle);
+      cursor: pointer;
+    }
+    .ad-toggle-card input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      accent-color: #6366f1;
+      flex-shrink: 0;
+    }
+    .ad-ctrl-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+    .ad-ctrl-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+    }
+  </style>
+
+  <div class="admin-card" style="padding: 1.75rem; border-radius: 16px; border: 1px solid var(--admin-border-main); max-width: 1040px; margin: 0 auto;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid var(--admin-border-main); padding-bottom: 1.15rem; margin-bottom: 1.5rem;">
+      <div>
+        <h3 style="font-size: 1.35rem; color: var(--admin-text-primary); margin: 0 0 0.3rem 0;">
+          ⚡ Prompt Copy-Button Ad, Vault Protection &amp; Monetization Hub
+        </h3>
+        <p style="color: var(--admin-text-secondary); font-size: 0.86rem; margin: 0;">
+          Full control over the link opened when users click <strong>Copy Prompt</strong>, smart link rotation, frequency caps, prompt blur/anti-copy rules, sponsorship pricing, and crypto treasury wallets.
+        </p>
+      </div>
+      <a href="<?= url('/prompts/images') ?>" target="_blank" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #38bdf8; border-color: rgba(56,189,248,0.35);">
+        👁️ Preview Live Prompts ↗
+      </a>
     </div>
 
     <form action="<?= url('/admin/advertisements/settings') ?>" method="POST">
-      <!-- 1. Direct & Popunder Ad URLs -->
-      <div style="margin-bottom: 2rem;">
-        <h4 style="font-size: 1rem; color: var(--admin-text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-          <i data-lucide="link-2" style="width: 18px; color: #818cf8;"></i> Global Popunder &amp; Direct Ad Trigger URLs
-        </h4>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+
+      <!-- SECTION 1: PROMPT COPY-BUTTON AD LINK & SMART ROTATION -->
+      <div class="ad-ctrl-section" style="border-color: rgba(99,102,241,0.35);">
+        <div class="ad-ctrl-head">
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Default Direct Link Ad URL</label>
-            <input type="url" name="ad_direct_link_url" value="<?= htmlspecialchars($platformSettings['ad_direct_link_url'] ?? 'https://omg10.com/4/11737440') ?>" class="admin-input" required>
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Triggered when visitors click "Unlock &amp; Copy Prompt" on single prompts.</span>
+            <h4 class="ad-ctrl-title">
+              <i data-lucide="mouse-pointer-click" style="width: 18px; color: #818cf8;"></i>
+              <span>1. Prompt Copy-Button Ad Trigger &amp; Smart Link Rotation</span>
+            </h4>
+            <p class="ad-ctrl-sub">Controls the exact URL opened in a new tab whenever visitors click "Unlock &amp; Copy Full Prompt".</p>
           </div>
+          <span class="admin-pill-badge <?= $copyAdEnabled ? 'badge-success' : 'badge-warning' ?>">
+            <?= $copyAdEnabled ? 'COPY AD ACTIVE' : 'COPY AD PAUSED' ?>
+          </span>
+        </div>
+
+        <div class="ad-ctrl-grid-2" style="margin-bottom: 1.1rem;">
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="prompt_copy_ad_enabled" value="1" <?= $copyAdEnabled ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.85rem; color: var(--admin-text-primary);">Enable Ad Launch on Copy Button Click</strong>
+              <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Turn off anytime to let users copy prompts without opening an ad tab.</span>
+            </div>
+          </label>
+
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="prompt_copy_ad_respect_exemptions" value="1" <?= $copyAdExempt ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.85rem; color: var(--admin-text-primary);">Skip Copy Ad for Exempt Roles &amp; Donors</strong>
+              <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">When ON, Admins, VIPs &amp; Tip Donors bypass the ad tab when copying prompts.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="ad-ctrl-grid-2" style="margin-bottom: 1rem;">
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Default Popunder Ad URL</label>
-            <input type="url" name="ad_popunder_url" value="<?= htmlspecialchars($platformSettings['ad_popunder_url'] ?? 'https://omg10.com/4/11737440') ?>" class="admin-input" required>
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Used for background tab popunders across directory listings.</span>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Primary Copy-Button Direct Ad URL *</label>
+            <div style="display: flex; gap: 0.45rem;">
+              <input type="url" id="ad_direct_link_url_input" name="ad_direct_link_url" value="<?= htmlspecialchars($copyAdUrl) ?>" class="admin-input" placeholder="https://..." required style="flex: 1; font-family: var(--admin-font-mono); font-size: 0.82rem;">
+              <button type="button" onclick="var u = document.getElementById('ad_direct_link_url_input').value.trim(); if(u) window.open(u, '_blank', 'noopener');" class="admin-btn admin-btn-outline admin-btn-sm" style="white-space: nowrap; color: #38bdf8;" title="Open and test this URL">
+                Test ↗
+              </button>
+            </div>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Primary sponsor / Monetag / Adsterra direct link opened on Copy Prompt click.</span>
           </div>
+
+          <div>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Default Directory Popunder URL</label>
+            <input type="url" name="ad_popunder_url" value="<?= htmlspecialchars($platformSettings['ad_popunder_url'] ?? 'https://omg10.com/4/11737440') ?>" class="admin-input" style="font-family: var(--admin-font-mono); font-size: 0.82rem;" required>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Fallback &amp; background popunder URL across directory listings.</span>
+          </div>
+        </div>
+
+        <div class="ad-ctrl-grid-2" style="margin-bottom: 1rem;">
+          <div>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Ad Rotation Mode</label>
+            <select name="prompt_copy_ad_rotation_mode" class="admin-select">
+              <option value="primary" <?= $copyAdRotMode === 'primary' ? 'selected' : '' ?>>Primary URL Only (Default)</option>
+              <option value="random" <?= $copyAdRotMode === 'random' ? 'selected' : '' ?>>Random Rotation (Primary + Pool)</option>
+              <option value="sequential" <?= $copyAdRotMode === 'sequential' ? 'selected' : '' ?>>Sequential Round-Robin (1 → 2 → 3)</option>
+            </select>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Distribute clicks evenly across multiple ad networks or sponsors.</span>
+          </div>
+
+          <div>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Ad Frequency Cap / Cooldown</label>
+            <select name="prompt_copy_ad_cooldown_mode" class="admin-select">
+              <option value="every_click" <?= $copyAdCooldown === 'every_click' ? 'selected' : '' ?>>Every Copy Click (Maximum Revenue)</option>
+              <option value="once_per_prompt" <?= $copyAdCooldown === 'once_per_prompt' ? 'selected' : '' ?>>Once Per Prompt (Re-copying same prompt skips ad)</option>
+              <option value="once_per_session" <?= $copyAdCooldown === 'once_per_session' ? 'selected' : '' ?>>Once Per Browser Session</option>
+              <option value="5" <?= $copyAdCooldown === '5' ? 'selected' : '' ?>>Once Every 5 Minutes</option>
+              <option value="15" <?= $copyAdCooldown === '15' ? 'selected' : '' ?>>Once Every 15 Minutes</option>
+              <option value="30" <?= $copyAdCooldown === '30' ? 'selected' : '' ?>>Once Every 30 Minutes</option>
+              <option value="60" <?= $copyAdCooldown === '60' ? 'selected' : '' ?>>Once Every 60 Minutes</option>
+            </select>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Balance ad monetization with visitor experience.</span>
+          </div>
+        </div>
+
+        <div>
+          <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Smart Link Rotation Pool (Optional — One URL per line)</label>
+          <textarea name="ad_direct_link_rotation_urls" rows="3" class="admin-input" placeholder="https://ad-network-2.example/link&#10;https://sponsor-offer.example/promo" style="font-family: var(--admin-font-mono); font-size: 0.8rem;"><?= htmlspecialchars($copyAdRotation) ?></textarea>
+          <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Used automatically when Rotation Mode is set to Random or Sequential Round-Robin.</span>
         </div>
       </div>
 
-      <!-- 2. Duration Pricing Tiers -->
-      <div style="margin-bottom: 2rem;">
-        <h4 style="font-size: 1rem; color: var(--admin-text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-          <i data-lucide="tag" style="width: 18px; color: #10b981;"></i> Sponsored Placement Duration Pricing (USD)
-        </h4>
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
+      <!-- SECTION 2: PROMPT VAULT PROTECTION, BLUR TEASER & BUTTON CONTROLS -->
+      <div class="ad-ctrl-section" style="border-color: rgba(6,182,212,0.35);">
+        <div class="ad-ctrl-head">
+          <div>
+            <h4 class="ad-ctrl-title">
+              <i data-lucide="shield-check" style="width: 18px; color: #06b6d4;"></i>
+              <span>2. Prompt Vault Blur Lock, Anti-Copy Guard &amp; Button Customization</span>
+            </h4>
+            <p class="ad-ctrl-sub">Fine-tune how much of each prompt is visible before unlock, copy protection, and button labels.</p>
+          </div>
+          <span class="admin-pill-badge badge-cyan">Visible Preview: <span id="vaultPctPreviewBadge"><?= $vaultVisPct ?>%</span></span>
+        </div>
+
+        <div class="ad-ctrl-grid-3" style="margin-bottom: 1.15rem;">
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="prompt_vault_blur_enabled" value="1" <?= $vaultBlur ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.84rem; color: var(--admin-text-primary);">Hide &amp; Blur Remaining Text</strong>
+              <span style="font-size: 0.73rem; color: var(--admin-text-secondary);">Shows only the top teaser percentage until clicked.</span>
+            </div>
+          </label>
+
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="prompt_vault_anticopy_enabled" value="1" <?= $vaultAntiCopy ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.84rem; color: var(--admin-text-primary);">Strict Anti-Copy Protection</strong>
+              <span style="font-size: 0.73rem; color: var(--admin-text-secondary);">Blocks text highlight, right-click &amp; Ctrl+C inside vault.</span>
+            </div>
+          </label>
+
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="prompt_vault_unlock_on_click" value="1" <?= $vaultUnlockClick ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.84rem; color: var(--admin-text-primary);">Reveal Full Text on Click</strong>
+              <span style="font-size: 0.73rem; color: var(--admin-text-secondary);">Unblurs the full prompt after clicking Copy (uncheck for copy-only).</span>
+            </div>
+          </label>
+        </div>
+
+        <div style="margin-bottom: 1.15rem; padding: 0.9rem 1rem; border-radius: 10px; background: var(--admin-card-bg); border: 1px solid var(--admin-border-subtle);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+            <label for="vaultVisiblePctRange" style="font-size: 0.82rem; font-weight: 700; color: var(--admin-text-primary);">Visible Prompt Teaser Percentage (Before Unlock)</label>
+            <strong id="vaultPctValueLabel" style="font-family: var(--admin-font-mono); color: #38bdf8; font-size: 0.9rem;"><?= $vaultVisPct ?>% visible / <?= 100 - $vaultVisPct ?>% blurred</strong>
+          </div>
+          <input type="range" id="vaultVisiblePctRange" name="prompt_vault_visible_pct" min="15" max="80" step="1" value="<?= $vaultVisPct ?>" style="width: 100%; accent-color: #6366f1; cursor: pointer;" oninput="document.getElementById('vaultPctValueLabel').innerText = this.value + '% visible / ' + (100 - parseInt(this.value,10)) + '% blurred'; document.getElementById('vaultPctPreviewBadge').innerText = this.value + '%';">
+          <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--admin-text-secondary); margin-top: 0.2rem;">
+            <span>15% (Strict Teaser)</span>
+            <span>38% (Balanced Default)</span>
+            <span>80% (Generous Preview)</span>
+          </div>
+        </div>
+
+        <div class="ad-ctrl-grid-2" style="margin-bottom: 1rem;">
+          <div>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Primary Copy Button Label</label>
+            <input type="text" name="prompt_vault_btn_label" value="<?= htmlspecialchars($vaultBtnLabel) ?>" class="admin-input" placeholder="Unlock & Copy Full Prompt">
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Copied Confirmation Label</label>
+            <input type="text" name="prompt_vault_copied_label" value="<?= htmlspecialchars($vaultCopiedLabel) ?>" class="admin-input" placeholder="Prompt Copied to Clipboard!">
+          </div>
+        </div>
+
+        <div>
+          <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem; color: var(--admin-text-primary);">Helper Subtext Under Copy Button</label>
+          <input type="text" name="prompt_vault_hint_text" value="<?= htmlspecialchars($vaultHintText) ?>" class="admin-input">
+        </div>
+      </div>
+
+      <!-- SECTION 3: DURATION PRICING TIERS -->
+      <div class="ad-ctrl-section">
+        <div class="ad-ctrl-head">
+          <div>
+            <h4 class="ad-ctrl-title">
+              <i data-lucide="tag" style="width: 18px; color: #10b981;"></i>
+              <span>3. Sponsored Placement Duration Pricing (USD)</span>
+            </h4>
+            <p class="ad-ctrl-sub">Pricing shown on the public /sponsor submission portal.</p>
+          </div>
+        </div>
+        <div class="ad-ctrl-grid-3">
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">7 Days Standard Tier ($)</label>
             <input type="number" step="0.01" name="ad_tier_7_price" value="<?= htmlspecialchars($platformSettings['ad_tier_7_price'] ?? '29.00') ?>" class="admin-input" required>
           </div>
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">30 Days Tier ($ - 15% Bulk Discount)</label>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">30 Days Tier ($ - 15% Discount)</label>
             <input type="number" step="0.01" name="ad_tier_30_price" value="<?= htmlspecialchars($platformSettings['ad_tier_30_price'] ?? '89.00') ?>" class="admin-input" required>
           </div>
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">90 Days Enterprise ($ - 30% Bulk Discount)</label>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">90 Days Enterprise ($ - 30% Discount)</label>
             <input type="number" step="0.01" name="ad_tier_90_price" value="<?= htmlspecialchars($platformSettings['ad_tier_90_price'] ?? '199.00') ?>" class="admin-input" required>
           </div>
         </div>
       </div>
 
-      <!-- 3. Central Platform Crypto Treasury Wallets -->
-      <div style="margin-bottom: 2rem;">
-        <h4 style="font-size: 1rem; color: var(--admin-text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-          <i data-lucide="wallet" style="width: 18px; color: #f59e0b;"></i> Platform Central Crypto Treasury Addresses
-        </h4>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+      <!-- SECTION 4: CRYPTO TREASURY WALLETS & CREATOR TIP SPLIT -->
+      <div class="ad-ctrl-section">
+        <div class="ad-ctrl-head">
+          <div>
+            <h4 class="ad-ctrl-title">
+              <i data-lucide="wallet" style="width: 18px; color: #f59e0b;"></i>
+              <span>4. Platform Crypto Treasury Wallets &amp; Creator Tip Split</span>
+            </h4>
+            <p class="ad-ctrl-sub">Central deposit addresses and creator revenue share rules.</p>
+          </div>
+        </div>
+        <div class="ad-ctrl-grid-2" style="margin-bottom: 1.1rem;">
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">USDT (Tether - ERC-20 / TRC-20)</label>
             <input type="text" name="platform_wallet_usdt" value="<?= htmlspecialchars($platformSettings['platform_wallet_usdt'] ?? '0x71C83709b1fbf4A8b7fa3b3E2F46E8295b92FEA1') ?>" class="admin-input" style="font-family: var(--admin-font-mono);">
@@ -403,54 +633,51 @@
             <input type="text" name="platform_wallet_sol" value="<?= htmlspecialchars($platformSettings['platform_wallet_sol'] ?? '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU') ?>" class="admin-input" style="font-family: var(--admin-font-mono);">
           </div>
         </div>
-      </div>
 
-      <!-- 4. Author Tip Platform Split & Payout Rules -->
-      <div style="margin-bottom: 2rem;">
-        <h4 style="font-size: 1rem; color: var(--admin-text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-          <i data-lucide="percent" style="width: 18px; color: #ec4899;"></i> Creator Tip Jar Platform Split &amp; Minimum Payout Threshold
-        </h4>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+        <div class="ad-ctrl-grid-2">
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Platform Fee Percentage (%)</label>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Creator Tip Platform Fee (%)</label>
             <input type="number" step="0.5" min="0" max="50" name="author_tip_platform_fee_pct" value="<?= htmlspecialchars($platformSettings['author_tip_platform_fee_pct'] ?? '5') ?>" class="admin-input" required>
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Currently set to 5% platform fee (95% goes directly to creator).</span>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Default 5% platform fee (95% goes directly to creator).</span>
           </div>
           <div>
-            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Minimum Author Withdrawal Threshold ($ USD)</label>
+            <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Minimum Author Payout Threshold ($ USD)</label>
             <input type="number" step="1" min="10" name="author_min_payout_threshold" value="<?= htmlspecialchars($platformSettings['author_min_payout_threshold'] ?? '50.00') ?>" class="admin-input" required>
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Creators must accrue at least $50 before requesting crypto payouts.</span>
+            <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Minimum withdrawable balance before creators can request payouts.</span>
           </div>
         </div>
       </div>
 
-      <!-- 4. Advertisement Guard & User Exemption Configuration -->
-      <div style="margin-bottom: 2rem; background: var(--admin-card-bg-elevated, rgba(15,23,42,0.4)); border: 1px solid var(--admin-border-main); border-radius: 12px; padding: 1.25rem;">
-        <h4 style="font-size: 1rem; color: var(--admin-text-primary); margin: 0 0 0.5rem 0; display: flex; align-items: center; gap: 0.5rem;">
-          <i data-lucide="shield-check" style="width: 18px; color: #10b981;"></i> Advertisement Guard &amp; User Ad-Free Exemptions
-        </h4>
-        <p style="font-size: 0.8rem; color: var(--admin-text-secondary); margin: 0 0 1rem 0;">
-          Configure which users and supporters should never receive ads or popunders across the platform.
-        </p>
+      <!-- SECTION 5: ADVERTISEMENT GUARD & USER AD-FREE EXEMPTIONS -->
+      <div class="ad-ctrl-section">
+        <div class="ad-ctrl-head">
+          <div>
+            <h4 class="ad-ctrl-title">
+              <i data-lucide="shield" style="width: 18px; color: #10b981;"></i>
+              <span>5. Global Advertisement Guard &amp; Ad-Free Exemptions</span>
+            </h4>
+            <p class="ad-ctrl-sub">Configure roles, supporters, and specific accounts that receive an ad-free experience.</p>
+          </div>
+        </div>
 
         <div style="margin-bottom: 1rem;">
-          <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-size: 0.88rem; font-weight: 700; color: var(--admin-text-primary);">
-            <input type="checkbox" name="ad_exempt_donors" value="1" <?= ($platformSettings['ad_exempt_donors'] ?? '1') === '1' ? 'checked' : '' ?> style="width: 18px; height: 18px; accent-color: #10b981;">
-            <span>Exempt All Donors &amp; Tip Supporters from Ads (100% Ad-Free Experience)</span>
+          <label class="ad-toggle-card">
+            <input type="checkbox" name="ad_exempt_donors" value="1" <?= ($platformSettings['ad_exempt_donors'] ?? '1') === '1' ? 'checked' : '' ?>>
+            <div>
+              <strong style="display: block; font-size: 0.86rem; color: var(--admin-text-primary);">Exempt All Donors &amp; Tip Supporters from Ads (100% Ad-Free)</strong>
+              <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">Users who sent creator tips or platform crypto contributions automatically see zero display ads.</span>
+            </div>
           </label>
-          <span style="font-size: 0.75rem; color: var(--admin-text-secondary); display: block; margin-left: 28px;">Users who sent creator tips or platform crypto contributions automatically see zero advertisements.</span>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+        <div class="ad-ctrl-grid-2">
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Exempt User Roles (Comma-separated)</label>
             <input type="text" name="ad_exempt_roles" value="<?= htmlspecialchars($platformSettings['ad_exempt_roles'] ?? 'admin,superadmin,moderator,vip,donor') ?>" class="admin-input" placeholder="admin,moderator,vip,donor">
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Accounts with these system roles will never be served display banners or popunders.</span>
           </div>
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Specific Exempt User IDs (Comma-separated)</label>
             <input type="text" name="ad_exempt_user_ids" value="<?= htmlspecialchars($platformSettings['ad_exempt_user_ids'] ?? '') ?>" class="admin-input" placeholder="e.g. 1, 4, 12">
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Whitelist specific user accounts for a completely ad-free viewing experience.</span>
           </div>
         </div>
       </div>
