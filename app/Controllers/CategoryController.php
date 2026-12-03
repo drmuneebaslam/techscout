@@ -7,15 +7,36 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Database;
 use App\Core\Auth;
+use App\Core\SectionGate;
+use App\Models\Content;
 
 class CategoryController {
 
     /**
-     * Public Categories & Subcategories Explorer
+     * Build the list of `categories.applicable_to` values matching enabled public sections.
+     */
+    private function getEnabledApplicableScopes(array $enabledTypes): array {
+        $scopes = [];
+        foreach ($enabledTypes as $t) {
+            $scopes[] = $t;
+            if ($t === 'prompt') {
+                $scopes[] = 'image_prompt';
+                $scopes[] = 'text_prompt';
+            }
+        }
+        return array_values(array_unique($scopes));
+    }
+
+    /**
+     * Public Categories & Subcategories Explorer (strictly scoped to enabled services)
      */
     public function index(Request $request): void {
         $q = trim((string)$request->query('q', ''));
-        $entityScope = 'article';
+        $enabledTypes = SectionGate::getEnabledContentTypes();
+        $enabledApplicable = $this->getEnabledApplicableScopes($enabledTypes);
+        $requestedScope = trim((string)$request->query('entity', 'all'));
+        $entityScope = ($requestedScope === 'all' || in_array($requestedScope, $enabledApplicable, true)) ? $requestedScope : 'all';
+
         $user = Auth::user();
         $userId = $user ? (int)$user['id'] : 0;
 
@@ -24,58 +45,100 @@ class CategoryController {
             $check = Database::fetch("SHOW TABLES LIKE 'content_categories'");
             $hasCc = !empty($check);
         } catch (\Throwable $e) {}
+        $hasCsc = Content::hasSecondaryCategoriesTable();
 
-        $cntJoin = $hasCc 
-            ? "LEFT JOIN content_categories cc ON cc.category_id = c.id LEFT JOIN contents cnt ON ((cnt.id = cc.content_id OR cnt.category_id = c.id) AND cnt.status = 'published')"
-            : "LEFT JOIN contents cnt ON (cnt.category_id = c.id AND cnt.status = 'published')";
-
-        // Fetch Root Categories (parent_id IS NULL)
-        $rootSql = "
-            SELECT c.*, 
-                   COUNT(DISTINCT sub.id) as subcategories_count,
-                   COUNT(DISTINCT cnt.id) as total_items
-            FROM categories c
-            LEFT JOIN categories sub ON sub.parent_id = c.id
-            {$cntJoin}
-            WHERE c.parent_id IS NULL
-        ";
-        $params = [];
-        if ($entityScope !== 'all') {
-            $rootSql .= " AND (c.applicable_to = ? OR EXISTS (SELECT 1 FROM categories sub2 WHERE sub2.parent_id = c.id AND sub2.applicable_to = ?))";
-            $params[] = $entityScope;
-            $params[] = $entityScope;
-        }
-        if ($q !== '') {
-            $rootSql .= " AND (c.name LIKE ? OR c.description LIKE ?)";
-            $params[] = "%{$q}%";
-            $params[] = "%{$q}%";
-        }
-        $rootSql .= " GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC";
-        $rootCategories = Database::query($rootSql, $params);
-
-        // Fetch all Subcategories
-        $subSql = "
-            SELECT c.*, 
-                   p.name as parent_name,
-                   p.slug as parent_slug,
-                   COUNT(DISTINCT cnt.id) as total_items
-            FROM categories c
-            JOIN categories p ON c.parent_id = p.id
-            {$cntJoin}
-            WHERE c.parent_id IS NOT NULL
-        ";
-        $subParams = [];
-        if ($entityScope !== 'all') {
-            $subSql .= " AND c.applicable_to = ?";
-            $subParams[] = $entityScope;
-        }
-        $subSql .= " GROUP BY c.id ORDER BY p.name ASC, c.sort_order ASC, c.name ASC";
-        $allSubcategories = Database::query($subSql, $subParams);
-
-        // Group subcategories by parent_id
+        $rootCategories = [];
         $subsByParent = [];
-        foreach ($allSubcategories as $sub) {
-            $subsByParent[$sub['parent_id']][] = $sub;
+
+        if (!empty($enabledTypes)) {
+            $typePh = implode(',', array_fill(0, count($enabledTypes), '?'));
+            $countSubqueryCond = "cnt.category_id = c.id";
+            if ($hasCc) {
+                $countSubqueryCond .= " OR EXISTS (SELECT 1 FROM content_categories cc_i WHERE cc_i.content_id = cnt.id AND cc_i.category_id = c.id)";
+            }
+            if ($hasCsc) {
+                $countSubqueryCond .= " OR EXISTS (SELECT 1 FROM content_secondary_categories csc_i WHERE csc_i.content_id = cnt.id AND csc_i.category_id = c.id)";
+            }
+
+            $extraKindSql = '';
+            $extraKindParams = [];
+            if ($entityScope === 'image_prompt') {
+                $extraKindSql = " AND cnt.content_type = 'prompt' AND EXISTS (SELECT 1 FROM prompts p_i WHERE p_i.content_id = cnt.id AND p_i.prompt_type = 'image')";
+            } elseif ($entityScope === 'text_prompt' || $entityScope === 'prompt') {
+                $extraKindSql = " AND cnt.content_type = 'prompt' AND NOT EXISTS (SELECT 1 FROM prompts p_i WHERE p_i.content_id = cnt.id AND p_i.prompt_type = 'image')";
+            } elseif ($entityScope !== 'all') {
+                $extraKindSql = " AND cnt.content_type = ?";
+                $extraKindParams[] = $entityScope;
+            }
+
+            $itemCountSubquery = "(SELECT COUNT(DISTINCT cnt.id) FROM contents cnt WHERE cnt.status = 'published' AND cnt.visibility = 'public' AND cnt.content_type IN ({$typePh}){$extraKindSql} AND ({$countSubqueryCond}))";
+            $subqueryBaseParams = array_merge($enabledTypes, $extraKindParams);
+
+            // Fetch all subcategories with live scoped item counts
+            $subSql = "
+                SELECT c.*,
+                       p.name as parent_name,
+                       p.slug as parent_slug,
+                       {$itemCountSubquery} as total_items
+                FROM categories c
+                JOIN categories p ON c.parent_id = p.id
+                WHERE c.parent_id IS NOT NULL
+                ORDER BY p.name ASC, c.sort_order ASC, c.name ASC
+            ";
+            $allSubcategories = Database::query($subSql, $subqueryBaseParams);
+
+            foreach ($allSubcategories as $sub) {
+                $subItems = (int)($sub['total_items'] ?? 0);
+                $subApplicable = (string)($sub['applicable_to'] ?? 'all');
+                $matchesEnabledScope = ($subItems > 0) || in_array($subApplicable, $enabledApplicable, true);
+                if ($entityScope !== 'all' && $subItems === 0 && $subApplicable !== $entityScope) {
+                    $matchesEnabledScope = false;
+                }
+                if ($matchesEnabledScope) {
+                    $subsByParent[(int)$sub['parent_id']][] = $sub;
+                }
+            }
+
+            // Fetch Root Categories with live scoped item counts
+            $rootSql = "
+                SELECT c.*,
+                       {$itemCountSubquery} as direct_items
+                FROM categories c
+                WHERE c.parent_id IS NULL
+            ";
+            $rootParams = $subqueryBaseParams;
+            if ($q !== '') {
+                $rootSql .= " AND (c.name LIKE ? OR c.description LIKE ? OR EXISTS (SELECT 1 FROM categories sc WHERE sc.parent_id = c.id AND sc.name LIKE ?))";
+                $rootParams[] = "%{$q}%";
+                $rootParams[] = "%{$q}%";
+                $rootParams[] = "%{$q}%";
+            }
+            $rootSql .= " ORDER BY c.sort_order ASC, c.name ASC";
+            $rawRoots = Database::query($rootSql, $rootParams);
+
+            foreach ($rawRoots as $root) {
+                $rid = (int)$root['id'];
+                $childSubs = $subsByParent[$rid] ?? [];
+                $childItemSum = 0;
+                foreach ($childSubs as $cs) {
+                    $childItemSum += (int)($cs['total_items'] ?? 0);
+                }
+                $directItems = (int)($root['direct_items'] ?? 0);
+                $root['total_items'] = $directItems + $childItemSum;
+                $root['subcategories_count'] = count($childSubs);
+
+                $rootApplicable = (string)($root['applicable_to'] ?? 'all');
+                $matchesEnabled = ($root['total_items'] > 0)
+                    || !empty($childSubs)
+                    || in_array($rootApplicable, $enabledApplicable, true);
+
+                if ($entityScope !== 'all' && $root['total_items'] === 0 && empty($childSubs) && $rootApplicable !== $entityScope) {
+                    $matchesEnabled = false;
+                }
+                if ($matchesEnabled) {
+                    $rootCategories[] = $root;
+                }
+            }
         }
 
         // Subscriptions
@@ -83,7 +146,7 @@ class CategoryController {
         if ($userId > 0) {
             try {
                 $catSubs = Database::query("SELECT subscribable_id FROM user_subscriptions WHERE user_id = ? AND subscribable_type = 'category'", [$userId]);
-                $subscribedCatIds = array_column($catSubs, 'subscribable_id');
+                $subscribedCatIds = array_map('intval', array_column($catSubs, 'subscribable_id'));
             } catch (\Throwable $e) {}
         }
 
@@ -92,7 +155,7 @@ class CategoryController {
         try {
             $subCountsRaw = Database::query("SELECT subscribable_id, COUNT(*) as cnt FROM user_subscriptions WHERE subscribable_type = 'category' GROUP BY subscribable_id");
             foreach ($subCountsRaw as $sc) {
-                $subscriberCounts[$sc['subscribable_id']] = (int)$sc['cnt'];
+                $subscriberCounts[(int)$sc['subscribable_id']] = (int)$sc['cnt'];
             }
         } catch (\Throwable $e) {}
 
@@ -103,16 +166,27 @@ class CategoryController {
             'subscribedCatIds' => $subscribedCatIds,
             'subscriberCounts' => $subscriberCounts,
             'currentScope' => $entityScope,
+            'enabledTypes' => $enabledTypes,
             'searchQuery' => $q
         ]);
     }
 
     /**
-     * Single Category or Subcategory Showcase
+     * Single Category or Subcategory Showcase (strictly scoped to enabled services + primary & secondary categories)
      */
     public function show(Request $request, array $params = []): void {
         $slug = $params['slug'] ?? '';
-        $entityType = 'article';
+        $enabledTypes = SectionGate::getEnabledContentTypes();
+        $enabledApplicable = $this->getEnabledApplicableScopes($enabledTypes);
+
+        $requestedEntity = trim((string)$request->query('entity', 'all'));
+        if ($requestedEntity === 'text_prompt') {
+            $requestedEntity = 'prompt';
+        }
+        $entityType = ($requestedEntity === 'all' || in_array($requestedEntity, $enabledApplicable, true))
+            ? $requestedEntity
+            : 'all';
+
         $category = Database::fetch("SELECT c.*, p.name as parent_name, p.slug as parent_slug FROM categories c LEFT JOIN categories p ON c.parent_id = p.id WHERE c.slug = ?", [$slug]);
 
         if (!$category) {
@@ -137,8 +211,10 @@ class CategoryController {
 
         // Fetch subcategories if this is a root category, or siblings if it is a subcategory
         $subcategories = [];
+        $childCategoryIds = [];
         if (empty($category['parent_id'])) {
             $subcategories = Database::query("SELECT * FROM categories WHERE parent_id = ? ORDER BY sort_order ASC, name ASC", [$category['id']]);
+            $childCategoryIds = array_map('intval', array_column($subcategories, 'id'));
         } else {
             $subcategories = Database::query("SELECT * FROM categories WHERE parent_id = ? AND id != ? ORDER BY sort_order ASC, name ASC", [$category['parent_id'], $category['id']]);
         }
@@ -148,88 +224,111 @@ class CategoryController {
             $check = Database::fetch("SHOW TABLES LIKE 'content_categories'");
             $hasCc = !empty($check);
         } catch (\Throwable $e) {}
+        $hasCsc = Content::hasSecondaryCategoriesTable();
 
-        // Fetch Associated Entities via junction and/or primary category_id
-        if ($hasCc) {
-            $contentSql = "
-                SELECT DISTINCT c.*, 
-                       COALESCE(cc.is_primary, 1) as category_is_primary,
-                       a.display_name as author_name, 
-                       a.slug as author_slug, 
-                       a.avatar_url as author_avatar
-                FROM contents c
-                LEFT JOIN content_categories cc ON cc.content_id = c.id
-                LEFT JOIN authors a ON c.author_id = a.id
-                WHERE (c.category_id = ? OR cc.category_id = ?) AND c.status = 'published'
-            ";
-            $contentParams = [(int)$category['id'], (int)$category['id']];
-        } else {
-            $contentSql = "
-                SELECT c.*, 
-                       1 as category_is_primary,
-                       a.display_name as author_name, 
-                       a.slug as author_slug, 
-                       a.avatar_url as author_avatar
-                FROM contents c
-                LEFT JOIN authors a ON c.author_id = a.id
-                WHERE c.category_id = ? AND c.status = 'published'
-            ";
-            $contentParams = [(int)$category['id']];
-        }
+        // Target category IDs: exact category (+ direct children if viewing a root pillar)
+        $targetCatIds = array_values(array_unique(array_merge([(int)$category['id']], $childCategoryIds)));
+        $catPh = implode(',', array_fill(0, count($targetCatIds), '?'));
 
-        if ($entityType !== 'all') {
-            $contentSql .= " AND c.content_type = ?";
-            $contentParams[] = $entityType;
-        }
-        $contentSql .= " ORDER BY c.published_at DESC LIMIT 60";
-
-        $items = Database::query($contentSql, $contentParams);
-
-        // Entity breakdown counts for tabs
+        $items = [];
         $entityCounts = [
             'all' => 0,
-            'article' => 0,
-            'prompt' => 0,
             'image_prompt' => 0,
+            'prompt' => 0,
+            'article' => 0,
             'ai_tool' => 0,
             'gpt_listing' => 0,
             'campaign' => 0
         ];
 
-        if ($hasCc) {
-            $allContentCounts = Database::query("
-                SELECT c.content_type, COUNT(DISTINCT c.id) as cnt
-                FROM contents c
-                LEFT JOIN content_categories cc ON cc.content_id = c.id
-                WHERE (c.category_id = ? OR cc.category_id = ?) AND c.status = 'published'
-                GROUP BY c.content_type
-            ", [(int)$category['id'], (int)$category['id']]);
-        } else {
-            $allContentCounts = Database::query("
-                SELECT c.content_type, COUNT(DISTINCT c.id) as cnt
-                FROM contents c
-                WHERE c.category_id = ? AND c.status = 'published'
-                GROUP BY c.content_type
-            ", [(int)$category['id']]);
-        }
+        if (!empty($enabledTypes)) {
+            $typePh = implode(',', array_fill(0, count($enabledTypes), '?'));
 
-        foreach ($allContentCounts as $row) {
-            $t = $row['content_type'];
-            if (isset($entityCounts[$t])) {
-                $entityCounts[$t] = (int)$row['cnt'];
-                $entityCounts['all'] += (int)$row['cnt'];
+            // Build category membership clause across primary `contents.category_id`, `content_categories`, and `content_secondary_categories`
+            $catMatchParts = ["c.category_id IN ({$catPh})"];
+            $catMatchParams = $targetCatIds;
+
+            if ($hasCc) {
+                $catMatchParts[] = "EXISTS (SELECT 1 FROM content_categories cc_m WHERE cc_m.content_id = c.id AND cc_m.category_id IN ({$catPh}))";
+                $catMatchParams = array_merge($catMatchParams, $targetCatIds);
+            }
+            if ($hasCsc) {
+                $catMatchParts[] = "EXISTS (SELECT 1 FROM content_secondary_categories csc_m WHERE csc_m.content_id = c.id AND csc_m.category_id IN ({$catPh}))";
+                $catMatchParams = array_merge($catMatchParams, $targetCatIds);
+            }
+            $catMatchSql = '(' . implode(' OR ', $catMatchParts) . ')';
+
+            // Primary-vs-Secondary indicator for this category
+            $primaryCheckSql = "CASE WHEN c.category_id = ? THEN 1 ELSE 0 END";
+            $primaryParams = [(int)$category['id']];
+
+            $contentSql = "
+                SELECT c.*,
+                       {$primaryCheckSql} AS category_is_primary,
+                       a.display_name AS author_name,
+                       a.slug AS author_slug,
+                       a.avatar_url AS author_avatar,
+                       p.prompt_type,
+                       p.copy_count,
+                       p.target_models
+                FROM contents c
+                LEFT JOIN authors a ON c.author_id = a.id
+                LEFT JOIN prompts p ON p.content_id = c.id
+                WHERE c.status = 'published'
+                  AND c.visibility = 'public'
+                  AND c.content_type IN ({$typePh})
+                  AND {$catMatchSql}
+            ";
+            $contentParams = array_merge($primaryParams, $enabledTypes, $catMatchParams);
+
+            if ($entityType === 'image_prompt') {
+                $contentSql .= " AND c.content_type = 'prompt' AND p.prompt_type = 'image'";
+            } elseif ($entityType === 'prompt') {
+                $contentSql .= " AND c.content_type = 'prompt' AND (p.prompt_type IS NULL OR p.prompt_type != 'image')";
+            } elseif ($entityType !== 'all') {
+                $contentSql .= " AND c.content_type = ?";
+                $contentParams[] = $entityType;
+            }
+
+            $contentSql .= " ORDER BY category_is_primary DESC, c.is_featured DESC, c.published_at DESC LIMIT 60";
+            $items = Database::query($contentSql, $contentParams);
+
+            // Accurate entity breakdown counts across all enabled types
+            $countSql = "
+                SELECT
+                    CASE
+                        WHEN c.content_type = 'prompt' AND p.prompt_type = 'image' THEN 'image_prompt'
+                        ELSE c.content_type
+                    END AS entity_bucket,
+                    COUNT(DISTINCT c.id) AS cnt
+                FROM contents c
+                LEFT JOIN prompts p ON p.content_id = c.id
+                WHERE c.status = 'published'
+                  AND c.visibility = 'public'
+                  AND c.content_type IN ({$typePh})
+                  AND {$catMatchSql}
+                GROUP BY entity_bucket
+            ";
+            $countRows = Database::query($countSql, array_merge($enabledTypes, $catMatchParams));
+            foreach ($countRows as $row) {
+                $bucket = (string)$row['entity_bucket'];
+                if (isset($entityCounts[$bucket])) {
+                    $entityCounts[$bucket] = (int)$row['cnt'];
+                    $entityCounts['all'] += (int)$row['cnt'];
+                }
             }
         }
 
         Response::view('public/category_single', [
-            'title' => htmlspecialchars($category['name']) . ' | Category Architecture',
+            'title' => htmlspecialchars($category['name']) . ' | Categories | TechScout',
             'category' => $category,
             'subcategories' => $subcategories,
             'items' => $items,
             'isSubscribed' => $isSubscribed,
             'followerCount' => $followerCount,
             'currentEntity' => $entityType,
-            'entityCounts' => $entityCounts
+            'entityCounts' => $entityCounts,
+            'enabledTypes' => $enabledTypes
         ]);
     }
 

@@ -4,6 +4,21 @@ namespace App\Models;
 use App\Core\Database;
 
 class Content {
+    private static ?bool $hasSecondaryTable = null;
+
+    public static function hasSecondaryCategoriesTable(): bool {
+        if (self::$hasSecondaryTable !== null) {
+            return self::$hasSecondaryTable;
+        }
+        try {
+            $rows = Database::query("SHOW TABLES LIKE 'content_secondary_categories'");
+            self::$hasSecondaryTable = !empty($rows);
+        } catch (\Throwable $e) {
+            self::$hasSecondaryTable = false;
+        }
+        return self::$hasSecondaryTable;
+    }
+
     public static function getFeed(?string $type = null, ?string $category = null, string $sort = 'latest', int $limit = 12, int $offset = 0, array $filters = []): array {
         $sql = "SELECT c.*, 
                        cat.name as category_name, cat.slug as category_slug, cat.color_hex as category_color, cat.parent_id,
@@ -31,10 +46,34 @@ class Content {
             $params[] = $type;
         }
 
+        if (!empty($filters['allowed_types']) && is_array($filters['allowed_types'])) {
+            $allowed = array_values(array_filter(array_map('strval', $filters['allowed_types'])));
+            if (empty($allowed)) {
+                return [];
+            }
+            $inClause = implode(',', array_fill(0, count($allowed), '?'));
+            $sql .= " AND c.content_type IN ({$inClause})";
+            $params = array_merge($params, $allowed);
+        }
+
         if ($category && $category !== 'all') {
-            $sql .= " AND (cat.slug = ? OR cat.parent_id IN (SELECT subc.id FROM categories subc WHERE subc.slug = ?))";
+            $catConditions = [
+                "cat.slug = ?",
+                "cat.parent_id IN (SELECT subc.id FROM categories subc WHERE subc.slug = ?)",
+                "EXISTS (SELECT 1 FROM content_categories cc_f INNER JOIN categories cat_f ON cat_f.id = cc_f.category_id WHERE cc_f.content_id = c.id AND (cat_f.slug = ? OR cat_f.parent_id IN (SELECT subc2.id FROM categories subc2 WHERE subc2.slug = ?)))"
+            ];
             $params[] = $category;
             $params[] = $category;
+            $params[] = $category;
+            $params[] = $category;
+
+            if (self::hasSecondaryCategoriesTable()) {
+                $catConditions[] = "EXISTS (SELECT 1 FROM content_secondary_categories csc_f INNER JOIN categories cat_s ON cat_s.id = csc_f.category_id WHERE csc_f.content_id = c.id AND (cat_s.slug = ? OR cat_s.parent_id IN (SELECT subc3.id FROM categories subc3 WHERE subc3.slug = ?)))";
+                $params[] = $category;
+                $params[] = $category;
+            }
+
+            $sql .= " AND (" . implode(" OR ", $catConditions) . ")";
         }
 
         // Prompt Kind Filter (Text vs Image)
@@ -186,35 +225,140 @@ class Content {
     }
 
     public static function getTagsForContent(int $contentId): array {
+        $seen = [];
+        $merged = [];
+
+        if (self::hasSecondaryCategoriesTable()) {
+            try {
+                $rows = Database::query("SELECT c.id, c.name, c.slug FROM categories c INNER JOIN content_secondary_categories csc ON c.id = csc.category_id WHERE csc.content_id = ?", [$contentId]);
+                foreach ($rows as $r) {
+                    $seen[(int)$r['id']] = true;
+                    $merged[] = $r;
+                }
+            } catch (\Throwable $e) {}
+        }
+
         try {
-            $tags = Database::query("SELECT c.name, c.slug FROM categories c INNER JOIN content_secondary_categories csc ON c.id = csc.category_id WHERE csc.content_id = ?", [$contentId]);
-            if (!empty($tags)) {
-                return $tags;
+            $rows = Database::query("SELECT c.id, c.name, c.slug FROM categories c INNER JOIN content_categories cc ON c.id = cc.category_id WHERE cc.content_id = ? AND cc.is_primary = 0", [$contentId]);
+            foreach ($rows as $r) {
+                if (empty($seen[(int)$r['id']])) {
+                    $seen[(int)$r['id']] = true;
+                    $merged[] = $r;
+                }
             }
         } catch (\Throwable $e) {}
 
-        try {
-            return Database::query("SELECT c.name, c.slug FROM categories c INNER JOIN content_categories cc ON c.id = cc.category_id WHERE cc.content_id = ? AND cc.is_primary = 0", [$contentId]);
-        } catch (\Throwable $e) {
-            return [];
-        }
+        return $merged;
     }
 
-    public static function search(string $query, string $type = 'all', int $limit = 20): array {
-        $term = "%{$query}%";
-        $sql = "SELECT c.*, cat.name as category_name, cat.slug as category_slug, a.display_name as author_name, a.slug as author_slug
+    public static function getRelatedPrompts(int $promptId, bool $isImage, ?int $primaryCatId = null, array $secondaryCatIds = [], int $limit = 4): array {
+        $limit = max(1, min(12, $limit));
+        $catIds = array_values(array_unique(array_filter(
+            array_map('intval', array_merge([$primaryCatId ?: 0], $secondaryCatIds)),
+            fn($v) => $v > 0
+        )));
+
+        $params = [];
+        $scoreParts = ['0'];
+
+        if (!empty($primaryCatId) && $primaryCatId > 0) {
+            $scoreParts[] = "(CASE WHEN c.category_id = ? THEN 12 ELSE 0 END)";
+            $params[] = (int)$primaryCatId;
+        }
+
+        if (!empty($catIds)) {
+            $ph = implode(',', array_fill(0, count($catIds), '?'));
+            $scoreParts[] = "(CASE WHEN c.category_id IN ({$ph}) THEN 8 ELSE 0 END)";
+            $params = array_merge($params, $catIds);
+
+            $scoreParts[] = "(CASE WHEN EXISTS (SELECT 1 FROM content_categories cc_r WHERE cc_r.content_id = c.id AND cc_r.category_id IN ({$ph})) THEN 6 ELSE 0 END)";
+            $params = array_merge($params, $catIds);
+
+            if (self::hasSecondaryCategoriesTable()) {
+                $scoreParts[] = "(CASE WHEN EXISTS (SELECT 1 FROM content_secondary_categories csc_r WHERE csc_r.content_id = c.id AND csc_r.category_id IN ({$ph})) THEN 6 ELSE 0 END)";
+                $params = array_merge($params, $catIds);
+            }
+        }
+
+        $scoreExpr = implode(' + ', $scoreParts);
+
+        $kindWhere = $isImage
+            ? "(p.prompt_type = 'image' OR cat.slug IN ('ai-image-prompts', 'midjourney', 'dall-e', 'flux', 'stable-diffusion', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'landscapes', 'fantasy') OR cat.parent_id IN (SELECT subc.id FROM categories subc WHERE subc.slug = 'ai-image-prompts'))"
+            : "(p.prompt_type = 'text' OR (p.prompt_type IS NULL AND cat.slug NOT IN ('ai-image-prompts', 'midjourney', 'dall-e', 'flux', 'stable-diffusion', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'landscapes', 'fantasy')))";
+
+        $sql = "SELECT c.*,
+                       cat.name AS category_name, cat.slug AS category_slug, cat.color_hex AS category_color,
+                       a.display_name AS author_name, a.slug AS author_slug, a.avatar_url AS author_avatar,
+                       p.prompt_type, p.copy_count, p.target_models,
+                       ({$scoreExpr}) AS relevance_score
                 FROM contents c
                 LEFT JOIN categories cat ON c.category_id = cat.id
                 LEFT JOIN authors a ON c.author_id = a.id
-                WHERE c.status = 'published' AND (c.title LIKE ? OR c.summary LIKE ? OR c.body_html LIKE ?)";
-        $params = [$term, $term, $term];
+                LEFT JOIN prompts p ON c.id = p.content_id
+                WHERE c.status = 'published'
+                  AND c.visibility = 'public'
+                  AND c.content_type = 'prompt'
+                  AND c.id != ?
+                  AND {$kindWhere}
+                ORDER BY relevance_score DESC, c.is_featured DESC, COALESCE(p.copy_count, 0) DESC, c.view_count DESC, c.published_at DESC
+                LIMIT {$limit}";
+        $params[] = $promptId;
 
-        if ($type !== 'all') {
+        $results = Database::query($sql, $params);
+        if (!empty($results)) {
+            return $results;
+        }
+
+        // Fallback to any other published prompt if none exist of the same kind
+        return Database::query(
+            "SELECT c.*, cat.name AS category_name, cat.slug AS category_slug,
+                    a.display_name AS author_name, a.slug AS author_slug,
+                    p.prompt_type, p.copy_count, p.target_models
+             FROM contents c
+             LEFT JOIN categories cat ON c.category_id = cat.id
+             LEFT JOIN authors a ON c.author_id = a.id
+             LEFT JOIN prompts p ON c.id = p.content_id
+             WHERE c.status = 'published' AND c.visibility = 'public' AND c.content_type = 'prompt' AND c.id != ?
+             ORDER BY c.is_featured DESC, COALESCE(p.copy_count, 0) DESC, c.view_count DESC
+             LIMIT {$limit}",
+            [$promptId]
+        );
+    }
+
+    public static function search(string $query, string $type = 'all', int $limit = 20, ?array $allowedTypes = null): array {
+        $limit = max(1, min(100, $limit));
+        $term = "%{$query}%";
+        $sql = "SELECT c.*, cat.name as category_name, cat.slug as category_slug,
+                       a.display_name as author_name, a.slug as author_slug,
+                       p.prompt_type, p.copy_count, p.target_models
+                FROM contents c
+                LEFT JOIN categories cat ON c.category_id = cat.id
+                LEFT JOIN authors a ON c.author_id = a.id
+                LEFT JOIN prompts p ON c.id = p.content_id
+                WHERE c.status = 'published' AND c.visibility = 'public'
+                  AND (c.title LIKE ? OR c.summary LIKE ? OR c.body_html LIKE ? OR p.prompt_template LIKE ? OR cat.name LIKE ?)";
+        $params = [$term, $term, $term, $term, $term];
+
+        if ($allowedTypes !== null) {
+            $allowed = array_values(array_filter(array_map('strval', $allowedTypes)));
+            if (empty($allowed)) {
+                return [];
+            }
+            $inPh = implode(',', array_fill(0, count($allowed), '?'));
+            $sql .= " AND c.content_type IN ({$inPh})";
+            $params = array_merge($params, $allowed);
+        }
+
+        if ($type === 'image_prompt') {
+            $sql .= " AND c.content_type = 'prompt' AND p.prompt_type = 'image'";
+        } elseif ($type === 'text_prompt') {
+            $sql .= " AND c.content_type = 'prompt' AND (p.prompt_type IS NULL OR p.prompt_type != 'image')";
+        } elseif ($type !== 'all' && $type !== '') {
             $sql .= " AND c.content_type = ?";
             $params[] = $type;
         }
 
-        $sql .= " ORDER BY c.view_count DESC LIMIT {$limit}";
+        $sql .= " ORDER BY c.is_featured DESC, c.view_count DESC, c.published_at DESC LIMIT {$limit}";
         return Database::query($sql, $params);
     }
 

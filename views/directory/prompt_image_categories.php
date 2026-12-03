@@ -31,7 +31,7 @@
       AI Image Generation Categories
     </h1>
     <p style="color: var(--ts-text-secondary); max-width: 720px; margin: 0 auto; font-size: 1.05rem; line-height: 1.6;">
-      Explore prompt blueprints curated by foundation image diffusion engines, cinematic photography, photorealism, and 3D architectural rendering models.
+      Explore AI image prompts curated by foundation image diffusion engines, cinematic photography, photorealism, and 3D architectural rendering models.
     </p>
 
     <!-- Navigation Switcher -->
@@ -76,7 +76,7 @@
           <?= number_format($totalImagePrompts ?? 0) ?>
         </div>
         <div style="font-size: 0.78rem; color: var(--ts-text-secondary); margin-top: 0.2rem; font-weight: 600;">
-          Published Image Blueprints
+          Published Image Prompts
         </div>
       </div>
     </div>
@@ -128,7 +128,7 @@
             <!-- PROMINENT NUMBER BADGE -->
             <div class="ts-badge" style="background: rgba(5,7,11,0.8); backdrop-filter: blur(8px); border: 1px solid rgba(236,72,153,0.4); color: #fff; font-size: 0.8rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.5);">
               <span style="color: #38bdf8; font-family: var(--ts-font-mono); font-size: 0.95rem; margin-right: 0.25rem;"><?= number_format($count) ?></span>
-              <span><?= $count === 1 ? 'Blueprint' : 'Blueprints' ?></span>
+              <span><?= $count === 1 ? 'Image Prompt' : 'Image Prompts' ?></span>
             </div>
           </div>
 
@@ -143,7 +143,7 @@
         <!-- Body & Taxonomy Description -->
         <div style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; flex: 1; justify-content: space-between;">
           <p style="font-size: 0.85rem; color: var(--ts-text-secondary); line-height: 1.5; margin: 0 0 1rem 0;">
-            <?= htmlspecialchars($cat['description'] ?: 'High-fidelity visual art blueprints, camera parameters, and prompt syntax engineering.') ?>
+            <?= htmlspecialchars($cat['description'] ?: 'High-fidelity visual AI image prompts, camera parameters, and generation syntax.') ?>
           </p>
 
           <div style="border-top: 1px solid rgba(148,163,184,0.1); padding-top: 0.85rem; display: flex; justify-content: space-between; align-items: center;">
@@ -153,7 +153,7 @@
             </span>
 
             <span style="font-size: 0.8rem; color: #ec4899; font-weight: 700; display: flex; align-items: center; gap: 0.25rem;">
-              Explore Blueprints (<?= $count ?>) &rarr;
+              Explore Image Prompts (<?= $count ?>) &rarr;
             </span>
           </div>
         </div>

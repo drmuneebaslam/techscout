@@ -212,7 +212,7 @@ class DirectoryController {
         } catch (\Throwable $e) {}
 
         Response::view('directory/prompts_images', [
-            'title' => 'AI Image Prompts Sub-Directory & Visual Blueprints | TechScout',
+            'title' => 'AI Image Prompts Gallery | TechScout',
             'prompts' => $prompts,
             'categories' => $categories,
             'currentCategory' => $category,
@@ -314,7 +314,7 @@ class DirectoryController {
         } catch (\Throwable $e) {}
 
         Response::view('directory/prompt_single', [
-            'title' => $prompt['title'] . ' — Prompt Blueprint | TechScout',
+            'title' => $prompt['title'] . ' — ' . ((($prompt['prompt_type'] ?? '') === 'image') ? 'Image Prompt' : 'Text Prompt') . ' | TechScout',
             'prompt' => $prompt,
             'variables' => $variables,
             'models' => $models,
@@ -337,31 +337,66 @@ class DirectoryController {
             }
         } catch (\Throwable $e) {}
 
-        // Fetch image categories with live prompt counts and telemetry
+        $hasCsc = Content::hasSecondaryCategoriesTable();
+        $catMatchClause = "cnt.category_id = c.id OR EXISTS (SELECT 1 FROM content_categories cc_m WHERE cc_m.content_id = cnt.id AND cc_m.category_id = c.id)";
+        if ($hasCsc) {
+            $catMatchClause .= " OR EXISTS (SELECT 1 FROM content_secondary_categories csc_m WHERE csc_m.content_id = cnt.id AND csc_m.category_id = c.id)";
+        }
+
+        // Fetch image categories with live prompt counts across BOTH primary & secondary categories
         $categories = Database::query("
             SELECT c.*, 
                    pcat.name as parent_name, pcat.slug as parent_slug,
-                   COALESCE(SUM(CASE WHEN cnt.content_type = 'prompt' THEN 1 ELSE 0 END), 0) as prompt_count,
-                   COALESCE(SUM(p.copy_count), 0) as total_copies,
-                   COALESCE(SUM(cnt.view_count), 0) as total_views,
+                   (SELECT COUNT(DISTINCT cnt.id)
+                    FROM contents cnt
+                    INNER JOIN prompts p ON p.content_id = cnt.id
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND p.prompt_type = 'image'
+                      AND ({$catMatchClause})
+                   ) as prompt_count,
+                   (SELECT COALESCE(SUM(p.copy_count), 0)
+                    FROM contents cnt
+                    INNER JOIN prompts p ON p.content_id = cnt.id
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND p.prompt_type = 'image'
+                      AND ({$catMatchClause})
+                   ) as total_copies,
+                   (SELECT COALESCE(SUM(cnt.view_count), 0)
+                    FROM contents cnt
+                    INNER JOIN prompts p ON p.content_id = cnt.id
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND p.prompt_type = 'image'
+                      AND ({$catMatchClause})
+                   ) as total_views,
                    (SELECT cnt2.featured_image_url 
-                    FROM contents cnt2 
-                    WHERE cnt2.category_id = c.id AND cnt2.content_type = 'prompt' AND cnt2.status = 'published' AND cnt2.featured_image_url IS NOT NULL 
+                    FROM contents cnt2
+                    INNER JOIN prompts p2 ON p2.content_id = cnt2.id
+                    WHERE cnt2.content_type = 'prompt' AND cnt2.status = 'published' AND p2.prompt_type = 'image'
+                      AND cnt2.featured_image_url IS NOT NULL AND cnt2.featured_image_url != ''
+                      AND (cnt2.category_id = c.id OR EXISTS (SELECT 1 FROM content_categories cc2 WHERE cc2.content_id = cnt2.id AND cc2.category_id = c.id)" . ($hasCsc ? " OR EXISTS (SELECT 1 FROM content_secondary_categories csc2 WHERE csc2.content_id = cnt2.id AND csc2.category_id = c.id)" : "") . ")
+                    ORDER BY cnt2.published_at DESC
                     LIMIT 1) as sample_image
             FROM categories c
             LEFT JOIN categories pcat ON c.parent_id = pcat.id
-            LEFT JOIN contents cnt ON c.id = cnt.category_id AND cnt.status = 'published'
-            LEFT JOIN prompts p ON cnt.id = p.content_id
-            WHERE c.parent_id = 30 OR c.id = 30 OR c.slug IN ('flux', 'midjourney', 'dall-e', 'stable-diffusion', 'ai-image-prompts', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'fantasy', 'cinematic', 'vector')
-            GROUP BY c.id
-            ORDER BY prompt_count DESC, c.sort_order ASC
+            WHERE c.applicable_to = 'image_prompt'
+               OR c.parent_id = 30
+               OR c.id = 30
+               OR c.slug IN ('flux', 'midjourney', 'dall-e', 'stable-diffusion', 'ai-image-prompts', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'fantasy', 'cinematic', 'vector')
+               OR EXISTS (
+                   SELECT 1 FROM contents cnt3
+                   INNER JOIN prompts p3 ON p3.content_id = cnt3.id
+                   WHERE cnt3.content_type = 'prompt' AND cnt3.status = 'published' AND p3.prompt_type = 'image'
+                     AND (cnt3.category_id = c.id OR EXISTS (SELECT 1 FROM content_categories cc3 WHERE cc3.content_id = cnt3.id AND cc3.category_id = c.id)" . ($hasCsc ? " OR EXISTS (SELECT 1 FROM content_secondary_categories csc3 WHERE csc3.content_id = cnt3.id AND csc3.category_id = c.id)" : "") . ")
+               )
+            ORDER BY prompt_count DESC, c.sort_order ASC, c.name ASC
         ");
 
-        $totalImagePrompts = array_sum(array_column($categories, 'prompt_count'));
-        $totalCopies = array_sum(array_column($categories, 'total_copies'));
+        $totalRow = Database::fetch("SELECT COUNT(DISTINCT c.id) AS total_cnt, COALESCE(SUM(p.copy_count), 0) AS total_copies FROM contents c INNER JOIN prompts p ON p.content_id = c.id WHERE c.content_type = 'prompt' AND c.status = 'published' AND p.prompt_type = 'image'");
+        $totalImagePrompts = (int)($totalRow['total_cnt'] ?? 0);
+        $totalCopies = (int)($totalRow['total_copies'] ?? 0);
 
         Response::view('directory/prompt_image_categories', [
-            'title' => 'AI Image Generation Prompt Categories & Diffusion Engines | TechScout',
+            'title' => 'AI Image Prompt Categories & Diffusion Engines | TechScout',
             'categories' => $categories,
             'totalImagePrompts' => $totalImagePrompts,
             'totalCopies' => $totalCopies,
@@ -369,7 +404,7 @@ class DirectoryController {
         ]);
     }
 
-    // Dedicated Prompt Categories Hub (Image & System Prompts)
+    // Dedicated Prompt Categories Hub (Image & Text Prompts)
     public function promptCategories(Request $request): void {
         $adDirectUrl = 'https://omg10.com/4/11737440';
         try {
@@ -379,29 +414,53 @@ class DirectoryController {
             }
         } catch (\Throwable $e) {}
 
+        $hasCsc = Content::hasSecondaryCategoriesTable();
+        $catMatchClause = "cnt.category_id = c.id OR EXISTS (SELECT 1 FROM content_categories cc_m WHERE cc_m.content_id = cnt.id AND cc_m.category_id = c.id)";
+        if ($hasCsc) {
+            $catMatchClause .= " OR EXISTS (SELECT 1 FROM content_secondary_categories csc_m WHERE csc_m.content_id = cnt.id AND csc_m.category_id = c.id)";
+        }
+
         $categories = Database::query("
             SELECT c.*, 
                    pcat.name as parent_name, pcat.slug as parent_slug,
-                   COALESCE(SUM(CASE WHEN cnt.content_type = 'prompt' THEN 1 ELSE 0 END), 0) as prompt_count,
-                   COALESCE(SUM(p.copy_count), 0) as total_copies,
-                   COALESCE(SUM(cnt.view_count), 0) as total_views,
-                   (SELECT cnt2.featured_image_url 
-                    FROM contents cnt2 
-                    WHERE cnt2.category_id = c.id AND cnt2.content_type = 'prompt' AND cnt2.status = 'published' AND cnt2.featured_image_url IS NOT NULL 
-                    LIMIT 1) as sample_image
+                   (SELECT COUNT(DISTINCT cnt.id)
+                    FROM contents cnt
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND ({$catMatchClause})
+                   ) as prompt_count,
+                   (SELECT COUNT(DISTINCT cnt.id)
+                    FROM contents cnt
+                    INNER JOIN prompts p ON p.content_id = cnt.id
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND p.prompt_type = 'image'
+                      AND ({$catMatchClause})
+                   ) as image_prompt_count,
+                   (SELECT COALESCE(SUM(p.copy_count), 0)
+                    FROM contents cnt
+                    LEFT JOIN prompts p ON p.content_id = cnt.id
+                    WHERE cnt.content_type = 'prompt' AND cnt.status = 'published' AND cnt.visibility = 'public'
+                      AND ({$catMatchClause})
+                   ) as total_copies
             FROM categories c
             LEFT JOIN categories pcat ON c.parent_id = pcat.id
-            LEFT JOIN contents cnt ON c.id = cnt.category_id AND cnt.status = 'published'
-            LEFT JOIN prompts p ON cnt.id = p.content_id
-            WHERE c.applicable_to IN ('prompt', 'all') OR c.parent_id = 30
-            GROUP BY c.id
-            ORDER BY prompt_count DESC, c.sort_order ASC
+            WHERE c.applicable_to IN ('prompt', 'image_prompt', 'all')
+               OR c.parent_id = 30
+               OR EXISTS (
+                   SELECT 1 FROM contents cnt3
+                   WHERE cnt3.content_type = 'prompt' AND cnt3.status = 'published'
+                     AND (cnt3.category_id = c.id OR EXISTS (SELECT 1 FROM content_categories cc3 WHERE cc3.content_id = cnt3.id AND cc3.category_id = c.id)" . ($hasCsc ? " OR EXISTS (SELECT 1 FROM content_secondary_categories csc3 WHERE csc3.content_id = cnt3.id AND csc3.category_id = c.id)" : "") . ")
+               )
+            ORDER BY prompt_count DESC, c.sort_order ASC, c.name ASC
         ");
 
         $imageCats = [];
         $textCats = [];
         foreach ($categories as $cat) {
-            if ($cat['parent_id'] == 30 || in_array($cat['slug'], ['flux', 'midjourney', 'dall-e', 'stable-diffusion', 'ai-image-prompts', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'fantasy', 'cinematic', 'vector'])) {
+            $isImageCat = ($cat['applicable_to'] === 'image_prompt')
+                || ((int)($cat['parent_id'] ?? 0) === 30)
+                || ((int)($cat['image_prompt_count'] ?? 0) > 0)
+                || in_array($cat['slug'], ['flux', 'midjourney', 'dall-e', 'stable-diffusion', 'ai-image-prompts', 'photorealism', '3d-renders', 'cyberpunk', 'anime', 'architecture', 'fantasy', 'cinematic', 'vector'], true);
+            if ($isImageCat) {
                 $imageCats[] = $cat;
             } else {
                 $textCats[] = $cat;
@@ -409,7 +468,7 @@ class DirectoryController {
         }
 
         Response::view('directory/prompt_categories', [
-            'title' => 'Prompt Blueprint Categories & System Architecture Hub | TechScout',
+            'title' => 'Prompt Categories Hub | TechScout',
             'imageCategories' => $imageCats,
             'textCategories' => $textCats,
             'adDirectUrl' => $adDirectUrl
@@ -535,7 +594,7 @@ class DirectoryController {
         }
 
         Response::view('directory/gpt_single', [
-            'title' => $gpt['title'] . ' — Custom GPT Agent Blueprint | TechScout',
+            'title' => $gpt['title'] . ' — Custom GPT Agent | TechScout',
             'gpt' => $gpt,
             'promptStarters' => $promptStarters,
             'tags' => $tags,

@@ -110,14 +110,14 @@
   <div class="ts-img-prompts-hero">
     <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(236,72,153,0.12); border: 1px solid rgba(236,72,153,0.3); padding: 0.35rem 0.95rem; border-radius: 20px; margin-bottom: 0.75rem;">
       <span style="font-size: 1rem;">🎨</span>
-      <span style="font-size: 0.8rem; font-weight: 800; color: #ec4899; text-transform: uppercase; letter-spacing: 0.05em;">AI Image Prompts &amp; Visual Blueprints</span>
+      <span style="font-size: 0.8rem; font-weight: 800; color: #ec4899; text-transform: uppercase; letter-spacing: 0.05em;">AI Image Prompts Gallery</span>
     </div>
     
     <h1 style="font-size: clamp(2rem, 4vw, 2.85rem); font-weight: 900; margin-bottom: 0.5rem; letter-spacing: -0.02em; color: var(--ts-text-primary);">
-      Visual Generation Image Gallery
+      Visual Generation Image Prompts
     </h1>
     <p style="color: var(--ts-text-secondary); max-width: 680px; margin: 0 auto; font-size: 1.02rem; line-height: 1.6;">
-      Click any image showcase to open the complete blueprint, customize variables, and deploy high-fidelity prompts to Midjourney, Flux.1, DALL-E 3, and SDXL.
+      Click any image showcase to open the complete prompt, customize variables, and copy high-fidelity prompts for Midjourney, Flux.1, DALL-E 3, and SDXL.
     </p>
 
     <!-- Primary 2-Type Prompt Switcher -->
@@ -247,7 +247,7 @@
           </div>
 
           <!-- Bottom Gradient Scrim Overlay with Title & Metadata -->
-          <div style="position: absolute; inset-x: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
             <div style="display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.35rem;">
               <span class="ts-badge" style="font-size: 0.65rem; padding: 0.1rem 0.45rem; background: rgba(56,189,248,0.2); color: #38bdf8;">
                 <?= htmlspecialchars($p['category_name'] ?? 'Diffusion') ?>
@@ -275,7 +275,7 @@
         <i data-lucide="palette" style="width: 52px; height: 52px; color: #ec4899; margin-bottom: 1rem;"></i>
         <h3 style="font-size: 1.35rem; margin-bottom: 0.5rem;">No AI Image Prompts in this Filter</h3>
         <p style="color: var(--ts-text-secondary); max-width: 480px; margin: 0 auto 1.5rem auto;">
-          Try adjusting your search tokens or explore all prompt blueprints across all AI engines.
+          Try adjusting your search tokens or explore all image prompts across all AI engines.
         </p>
         <a href="<?= url('/prompts/images') ?>" class="ts-btn ts-btn-outline">Clear Filters</a>
       </div>

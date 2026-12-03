@@ -89,7 +89,7 @@ class Router {
                 $ref = $_SERVER['HTTP_REFERER'] ?? 'direct';
                 // Avoid logging static asset probes, browser noise, or automated vulnerability scanner probes
                 $lowerUri = strtolower($uri);
-                $isBotProbe = preg_match('#(wp-admin|wp-login|wp-includes|wp-content|xmlrpc\.php|\.env|\.git|phpmyadmin|wlwmanifest|eval-stdin|\.well-known|apple-touch-icon|ads\.txt|cgi-bin)#i', $lowerUri);
+                $isBotProbe = preg_match('#(wp-admin|wp-login|wp-includes|wp-content|xmlrpc\.php|\.env|\.git|phpmyadmin|wlwmanifest|eval-stdin|\.well-known|apple-touch-icon|ads\.txt|cgi-bin|/administrator|/auth\.json|phpinfo|/info\.php|/shell|webshell|/config\.php|\.php$|\.asp$|\.aspx$|\.jsp$|\.cgi$)#i', $lowerUri);
                 if (!$isBotProbe && !in_array($uri, ['/favicon.ico', '/robots.txt', '/sitemap.xml'], true) && !str_starts_with($uri, '/assets/')) {
                     \App\Core\ErrorLogger::log(
                         'NOT_FOUND_404',

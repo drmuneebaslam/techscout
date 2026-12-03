@@ -238,9 +238,10 @@ class CustomExporter {
             }
         }
 
-        // 3. Generate Custom SQL Schema & Granular Seeds
-        $sqlContent = self::buildCustomSqlDump($selectedTablesConfig);
-        $zip->addFromString('database/custom_schema_and_seeds.sql', $sqlContent);
+        // 3. Generate Custom SQL Schema & Granular Seeds (Streamed to disk to prevent 256MB OOM)
+        $tmpSqlPath = $tempDir . '/custom_sql_' . bin2hex(random_bytes(5)) . '.sql';
+        self::writeCustomSqlDumpToFile($selectedTablesConfig, $tmpSqlPath);
+        $zip->addFile($tmpSqlPath, 'database/custom_schema_and_seeds.sql');
 
         // 4. Generate Export Manifest
         $manifest = [
@@ -251,66 +252,95 @@ class CustomExporter {
             'root_files_included' => $includeRootFiles,
             'total_files_packed' => $totalFilesPacked,
             'tables_custom_export_count' => count($selectedTablesConfig),
-            'manifest_version' => '2.0.0'
+            'manifest_version' => '2.1.0'
         ];
         $zip->addFromString('EXPORT_MANIFEST.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
         $zip->close();
+        @unlink($tmpSqlPath);
         return $zipPath;
     }
 
     /**
-     * Constructs SQL containing live CREATE TABLE schemas and specifically chosen seed records.
+     * Streams SQL containing live CREATE TABLE schemas and chosen seed records directly to disk
+     * in 250-row chunks to avoid memory exhaustion on large tables (e.g. 10k+ log rows).
      */
-    public static function buildCustomSqlDump(array $tablesConfig): string {
+    public static function writeCustomSqlDumpToFile(array $tablesConfig, string $filePath): void {
+        @set_time_limit(0);
         $pdo = Database::getConnection();
         $dbName = Config::get('db_name', 'techscout_db');
 
-        $out = "-- ========================================================\n";
-        $out .= "-- TechScout Customized Schema & Granular Seed Package\n";
-        $out .= "-- Generated: " . date('Y-m-d H:i:s') . " (Pakistani Standard Time)\n";
-        $out .= "-- Source Database: {$dbName}\n";
-        $out .= "-- ========================================================\n\n";
-        $out .= "SET FOREIGN_KEY_CHECKS = 0;\n";
-        $out .= "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n";
-        $out .= "SET NAMES utf8mb4;\n\n";
+        $fh = fopen($filePath, 'wb');
+        if (!$fh) {
+            throw new \RuntimeException("Unable to open temporary SQL dump file for writing.");
+        }
+
+        fwrite($fh, "-- ========================================================\n");
+        fwrite($fh, "-- TechScout Customized Schema & Granular Seed Package\n");
+        fwrite($fh, "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC\n");
+        fwrite($fh, "-- Source Database: {$dbName}\n");
+        fwrite($fh, "-- ========================================================\n\n");
+        fwrite($fh, "SET FOREIGN_KEY_CHECKS = 0;\n");
+        fwrite($fh, "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n");
+        fwrite($fh, "SET NAMES utf8mb4;\n\n");
 
         foreach ($tablesConfig as $tableName => $cfg) {
-            $tableName = preg_replace('/[^a-zA-Z0-9_]/', '', $tableName);
+            $tableName = preg_replace('/[^a-zA-Z0-9_]/', '', (string)$tableName);
             if (empty($tableName)) continue;
 
             $includeSchema = !empty($cfg['include_schema']);
-            $seedMode = $cfg['seed_mode'] ?? 'none'; // 'all', 'selected', 'none'
+            $seedMode = $cfg['seed_mode'] ?? 'none';
             $selectedIds = (array)($cfg['selected_ids'] ?? []);
 
-            // 1. Schema Generation
             if ($includeSchema) {
                 $createRow = Database::fetch("SHOW CREATE TABLE `{$tableName}`");
                 $createSql = $createRow['Create Table'] ?? null;
                 if ($createSql) {
-                    $out .= "--\n-- Table structure for: `{$tableName}`\n--\n";
-                    $out .= "DROP TABLE IF EXISTS `{$tableName}`;\n";
-                    $out .= $createSql . ";\n\n";
+                    fwrite($fh, "--\n-- Table structure for: `{$tableName}`\n--\n");
+                    fwrite($fh, "DROP TABLE IF EXISTS `{$tableName}`;\n");
+                    fwrite($fh, $createSql . ";\n\n");
                 }
             }
 
-            // 2. Seeds Generation
             if ($seedMode === 'all') {
-                $rows = Database::query("SELECT * FROM `{$tableName}`");
-                $out .= self::formatInsertRows($tableName, $rows, $pdo);
+                $batchSize = 250;
+                $offset = 0;
+                while (true) {
+                    $stmt = $pdo->query("SELECT * FROM `{$tableName}` LIMIT {$batchSize} OFFSET {$offset}");
+                    $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+                    if ($stmt) $stmt->closeCursor();
+                    if (empty($rows)) break;
+                    fwrite($fh, self::formatInsertRows($tableName, $rows, $pdo));
+                    unset($rows);
+                    $offset += $batchSize;
+                }
             } elseif ($seedMode === 'selected' && !empty($selectedIds)) {
-                // Find primary key
                 $pkRow = Database::fetch("SHOW KEYS FROM `{$tableName}` WHERE Key_name = 'PRIMARY'");
                 $pk = $pkRow['Column_name'] ?? 'id';
-
-                $placeholders = implode(',', array_fill(0, count($selectedIds), '?'));
-                $rows = Database::query("SELECT * FROM `{$tableName}` WHERE `{$pk}` IN ({$placeholders})", $selectedIds);
-                $out .= self::formatInsertRows($tableName, $rows, $pdo);
+                foreach (array_chunk($selectedIds, 200) as $idChunk) {
+                    $placeholders = implode(',', array_fill(0, count($idChunk), '?'));
+                    $rows = Database::query("SELECT * FROM `{$tableName}` WHERE `{$pk}` IN ({$placeholders})", $idChunk);
+                    if (!empty($rows)) {
+                        fwrite($fh, self::formatInsertRows($tableName, $rows, $pdo));
+                    }
+                    unset($rows);
+                }
             }
         }
 
-        $out .= "SET FOREIGN_KEY_CHECKS = 1;\n";
-        return $out;
+        fwrite($fh, "SET FOREIGN_KEY_CHECKS = 1;\n");
+        fclose($fh);
+    }
+
+    /**
+     * Backwards-compatible wrapper returning SQL string for small exports.
+     */
+    public static function buildCustomSqlDump(array $tablesConfig): string {
+        $tmp = sys_get_temp_dir() . '/ts_sql_dump_' . bin2hex(random_bytes(5)) . '.sql';
+        self::writeCustomSqlDumpToFile($tablesConfig, $tmp);
+        $content = file_get_contents($tmp) ?: '';
+        @unlink($tmp);
+        return $content;
     }
 
     private static function formatInsertRows(string $tableName, array $rows, \PDO $pdo): string {

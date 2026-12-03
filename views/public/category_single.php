@@ -39,13 +39,13 @@
           </div>
 
           <p style="font-size: 0.95rem; color: var(--ts-text-secondary); line-height: 1.6; margin: 0.4rem 0 0.75rem 0;">
-            <?= htmlspecialchars($category['description'] ?: 'Curated technical resources, blueprints, and architecture benchmarks categorized under ' . $category['name'] . '.') ?>
+            <?= htmlspecialchars($category['description'] ?: 'Curated AI prompts and technical resources categorized under ' . $category['name'] . '.') ?>
           </p>
 
           <div style="display: flex; align-items: center; gap: 1rem; font-size: 0.82rem; color: var(--ts-text-muted);">
             <span><strong style="color: var(--ts-text-primary);" class="follower-count-val"><?= number_format($followerCount) ?></strong> Subscribers</span>
             <span>&bull;</span>
-            <span><strong style="color: var(--ts-text-primary);"><?= count($items) ?></strong> Published Items</span>
+            <span><strong style="color: var(--ts-text-primary);"><?= number_format((int)($entityCounts['all'] ?? count($items))) ?></strong> Published Items</span>
           </div>
         </div>
       </div>
@@ -66,7 +66,8 @@
           <?= empty($category['parent_id']) ? 'Subcategories:' : 'Related Subcategories:' ?>
         </span>
         <?php foreach ($subcategories as $sub): ?>
-          <a href="<?= url('/category/' . $sub['slug']) ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="white-space: nowrap; font-size: 0.78rem; padding: 0.25rem 0.65rem;">
+          <?php $subHref = url('/category/' . urlencode($sub['slug']) . (!empty($currentEntity) && $currentEntity !== 'all' ? '?entity=' . urlencode($currentEntity) : '')); ?>
+          <a href="<?= $subHref ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="white-space: nowrap; font-size: 0.78rem; padding: 0.25rem 0.65rem;">
             <i data-lucide="<?= htmlspecialchars($sub['icon_name'] ?: 'tag') ?>" style="width: 11px; height: 11px; color: <?= htmlspecialchars($sub['color_hex'] ?: '#38bdf8') ?>;"></i>
             <?= htmlspecialchars($sub['name']) ?>
           </a>
@@ -75,61 +76,127 @@
     <?php endif; ?>
   </div>
 
+  <!-- Active-Service Entity Filter Bar -->
+  <?php
+    $enabledTypesList = $enabledTypes ?? \App\Core\SectionGate::getEnabledContentTypes();
+    $scopeTabs = [
+      'all' => ['label' => 'All Active', 'icon' => 'layers', 'count' => (int)($entityCounts['all'] ?? 0)]
+    ];
+    if (in_array('prompt', $enabledTypesList, true)) {
+      $scopeTabs['image_prompt'] = ['label' => 'Image Prompts', 'icon' => 'image', 'count' => (int)($entityCounts['image_prompt'] ?? 0)];
+      $scopeTabs['prompt'] = ['label' => 'Text Prompts', 'icon' => 'terminal', 'count' => (int)($entityCounts['prompt'] ?? 0)];
+    }
+    if (in_array('article', $enabledTypesList, true)) {
+      $scopeTabs['article'] = ['label' => 'Articles', 'icon' => 'file-text', 'count' => (int)($entityCounts['article'] ?? 0)];
+    }
+    if (in_array('ai_tool', $enabledTypesList, true)) {
+      $scopeTabs['ai_tool'] = ['label' => 'AI Tools', 'icon' => 'cpu', 'count' => (int)($entityCounts['ai_tool'] ?? 0)];
+    }
+    if (in_array('gpt_listing', $enabledTypesList, true)) {
+      $scopeTabs['gpt_listing'] = ['label' => 'Custom GPTs', 'icon' => 'bot', 'count' => (int)($entityCounts['gpt_listing'] ?? 0)];
+    }
+    if (in_array('campaign', $enabledTypesList, true)) {
+      $scopeTabs['campaign'] = ['label' => 'Challenges', 'icon' => 'flag', 'count' => (int)($entityCounts['campaign'] ?? 0)];
+    }
+  ?>
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <?php foreach ($scopeTabs as $tabKey => $tabMeta): ?>
+        <?php $isActiveTab = (($currentEntity ?? 'all') === $tabKey); ?>
+        <a href="<?= url('/category/' . urlencode($category['slug']) . ($tabKey !== 'all' ? '?entity=' . urlencode($tabKey) : '')) ?>"
+           class="ts-btn ts-btn-sm <?= $isActiveTab ? 'ts-btn-primary' : 'ts-btn-outline' ?>"
+           style="border-radius: 999px; font-size: 0.8rem;">
+          <i data-lucide="<?= $tabMeta['icon'] ?>" style="width: 13px; height: 13px;"></i>
+          <span><?= htmlspecialchars($tabMeta['label']) ?></span>
+          <span style="opacity: 0.8; font-weight: 700;">(<?= number_format($tabMeta['count']) ?>)</span>
+        </a>
+      <?php endforeach; ?>
+    </div>
+    <?php if (in_array('prompt', $enabledTypesList, true)): ?>
+      <a href="<?= url('/prompts/images?category=' . urlencode($category['slug'])) ?>" class="ts-btn ts-btn-sm ts-btn-outline" style="border-radius: 999px; font-size: 0.78rem;">
+        🎨 Open in Image Prompts Gallery &rarr;
+      </a>
+    <?php endif; ?>
+  </div>
+
   <!-- Entities Grid -->
   <?php if (empty($items)): ?>
     <div class="ts-card" style="padding: 3rem; text-align: center; border-radius: 14px;">
       <i data-lucide="inbox" style="width: 44px; height: 44px; color: var(--ts-text-muted); margin-bottom: 0.75rem;"></i>
-      <h3 style="color: var(--ts-text-primary); margin: 0 0 0.35rem 0;">No resources found</h3>
+      <h3 style="color: var(--ts-text-primary); margin: 0 0 0.35rem 0;">No published items found</h3>
       <p style="color: var(--ts-text-secondary); font-size: 0.9rem; margin: 0;">
-        No published content has been categorized under this section for the selected entity scope.
+        No published content from active modules has been categorized under this filter yet.
       </p>
-      <?php if ($currentEntity !== 'all'): ?>
-        <a href="<?= url('/category/' . $category['slug'] . '?entity=all') ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="margin-top: 1rem;">
-          View All Entities in <?= htmlspecialchars($category['name']) ?>
+      <div style="margin-top: 1rem; display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap;">
+        <?php if ($currentEntity !== 'all'): ?>
+          <a href="<?= url('/category/' . urlencode($category['slug']) . '?entity=all') ?>" class="ts-btn ts-btn-outline ts-btn-sm">
+            View All in <?= htmlspecialchars($category['name']) ?>
+          </a>
+        <?php endif; ?>
+        <a href="<?= url('/prompts/images') ?>" class="ts-btn ts-btn-primary ts-btn-sm">
+          Explore Image Prompts
         </a>
-      <?php endif; ?>
+      </div>
     </div>
   <?php else: ?>
-    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1.5rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem;">
       <?php foreach ($items as $item): ?>
         <?php
-          $itemUrl = url('/' . ($item['content_type'] === 'prompt' ? 'prompt' : ($item['content_type'] === 'article' ? 'blog' : $item['content_type'])) . '/' . $item['slug']);
-          $badge = [
-            'article' => ['Article', 'badge-amber'],
-            'prompt' => ['Prompt', 'badge-purple'],
-            'image_prompt' => ['Image Prompt', 'badge-rose'],
-            'ai_tool' => ['AI Tool', 'badge-blue'],
-            'gpt_listing' => ['Custom GPT', 'badge-emerald'],
-            'campaign' => ['Challenge', 'badge-cyan']
-          ][$item['content_type']] ?? ['Resource', 'badge-cyan'];
+          $isImagePrompt = (($item['content_type'] ?? '') === 'prompt' && ($item['prompt_type'] ?? '') === 'image');
+          $routePrefix = \App\Core\NotificationHelper::contentRoutePrefix((string)($item['content_type'] ?? 'article'));
+          $itemUrl = url($routePrefix . '/' . $item['slug']);
+          $badge = $isImagePrompt
+            ? ['Image Prompt', 'badge-rose']
+            : ([
+                'article' => ['Article', 'badge-amber'],
+                'prompt' => ['Text Prompt', 'badge-purple'],
+                'ai_tool' => ['AI Tool', 'badge-blue'],
+                'gpt_listing' => ['Custom GPT', 'badge-emerald'],
+                'campaign' => ['Challenge', 'badge-cyan']
+              ][$item['content_type']] ?? ['Resource', 'badge-cyan']);
+          $thumbUrl = !empty($item['featured_image_url']) ? image_url($item['featured_image_url']) : '';
+          $hasThumb = $isImagePrompt && !empty($thumbUrl) && $thumbUrl !== 'https://funwithcoding.free.nf/' && $thumbUrl !== url('/');
         ?>
-        <div class="ts-card" style="display: flex; flex-direction: column; padding: 1.5rem; border-radius: 12px; background: var(--ts-bg-surface); border: 1px solid var(--ts-border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-            <span class="admin-pill-badge <?= $badge[1] ?>" style="font-size: 0.7rem;">
-              <?= $badge[0] ?>
-            </span>
-            <?php if (!empty($item['category_is_primary'])): ?>
-              <span style="font-size: 0.7rem; color: #10b981; font-weight: 700;">★ Primary Category</span>
-            <?php else: ?>
-              <span style="font-size: 0.7rem; color: var(--ts-text-muted);">Secondary Tag</span>
-            <?php endif; ?>
-          </div>
-
-          <h3 style="font-size: 1.15rem; color: var(--ts-text-primary); margin: 0 0 0.5rem 0; line-height: 1.35;">
-            <a href="<?= $itemUrl ?>" style="color: var(--ts-text-primary); text-decoration: none;">
-              <?= htmlspecialchars($item['title']) ?>
+        <div class="ts-card" style="display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 14px; background: var(--ts-bg-surface); border: 1px solid var(--ts-border-main);">
+          <?php if ($hasThumb): ?>
+            <a href="<?= $itemUrl ?>" style="display: block; height: 220px; overflow: hidden; background: var(--ts-bg-surface-elevated); position: relative;">
+              <img src="<?= htmlspecialchars($thumbUrl) ?>" alt="<?= htmlspecialchars($item['title']) ?>" loading="lazy" style="width: 100%; height: 100%; object-fit: cover;">
             </a>
-          </h3>
+          <?php endif; ?>
+          <div style="display: flex; flex-direction: column; padding: 1.35rem; flex: 1;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; gap: 0.5rem;">
+              <span class="admin-pill-badge <?= $badge[1] ?>" style="font-size: 0.7rem;">
+                <?= $badge[0] ?>
+              </span>
+              <?php if (!empty($item['category_is_primary'])): ?>
+                <span style="font-size: 0.7rem; color: #10b981; font-weight: 700;">★ Primary Category</span>
+              <?php else: ?>
+                <span style="font-size: 0.7rem; color: var(--ts-text-muted);">Secondary Category</span>
+              <?php endif; ?>
+            </div>
 
-          <p style="font-size: 0.85rem; color: var(--ts-text-secondary); line-height: 1.5; margin: 0 0 1rem 0; flex: 1;">
-            <?= htmlspecialchars($item['summary'] ?: substr(strip_tags($item['body_html'] ?? ''), 0, 120) . '...') ?>
-          </p>
+            <h3 style="font-size: 1.12rem; color: var(--ts-text-primary); margin: 0 0 0.5rem 0; line-height: 1.35;">
+              <a href="<?= $itemUrl ?>" style="color: var(--ts-text-primary); text-decoration: none;">
+                <?= htmlspecialchars($item['title']) ?>
+              </a>
+            </h3>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--ts-text-muted); border-top: 1px solid var(--ts-border); padding-top: 0.75rem;">
-            <span>By <?= htmlspecialchars($item['author_name'] ?? 'TechScout') ?></span>
-            <a href="<?= $itemUrl ?>" style="color: var(--admin-accent-primary); text-decoration: none; font-weight: 600;">
-              Open <?= $badge[0] ?> &rarr;
-            </a>
+            <p style="font-size: 0.85rem; color: var(--ts-text-secondary); line-height: 1.5; margin: 0 0 1rem 0; flex: 1;">
+              <?= htmlspecialchars($item['summary'] ?: mb_substr(strip_tags($item['body_html'] ?? ''), 0, 120) . '...') ?>
+            </p>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--ts-text-muted); border-top: 1px solid var(--ts-border-main); padding-top: 0.75rem;">
+              <span>
+                <?php if (($item['content_type'] ?? '') === 'prompt'): ?>
+                  📋 <?= number_format((int)($item['copy_count'] ?? 0)) ?> copies
+                <?php else: ?>
+                  By <?= htmlspecialchars($item['author_name'] ?? 'TechScout') ?>
+                <?php endif; ?>
+              </span>
+              <a href="<?= $itemUrl ?>" style="color: var(--ts-primary); text-decoration: none; font-weight: 700;">
+                Open <?= $badge[0] ?> &rarr;
+              </a>
+            </div>
           </div>
         </div>
       <?php endforeach; ?>

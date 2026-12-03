@@ -20,18 +20,9 @@ if (!empty($galleryImages)) {
 $hasGallery = !empty($allImages);
 $adUrl = $adDirectUrl ?? 'https://omg10.com/4/11737440';
 
-// Related Prompts in this category
-$relatedPrompts = [];
-try {
-    $relatedPrompts = \App\Models\Content::getFeed('prompt', $prompt['category_slug'] ?? null, 'popular', 4, 0, [
-        'prompt_kind' => $isImageEngine ? 'image' : 'text'
-    ]);
-    $relatedPrompts = array_values(array_filter($relatedPrompts, fn($rp) => (int)$rp['id'] !== (int)$prompt['id']));
-    $relatedPrompts = array_slice($relatedPrompts, 0, 3);
-} catch (\Throwable $e) {}
-
 // Multi-taxonomy relationship (Primary + Secondary Categories)
 $entityKind = $isImageEngine ? 'image_prompt' : 'prompt';
+$promptCategoryBaseUrl = $isImageEngine ? url('/prompts/images') : url('/prompts');
 $contentCategories = [];
 try {
     $contentCategories = \App\Core\Database::query(
@@ -46,22 +37,62 @@ try {
 
 $primaryCategory = null;
 $secondaryCategories = [];
+$seenCatIds = [];
 foreach ($contentCategories as $cc) {
+    $cid = (int)$cc['id'];
     if ((int)$cc['is_primary'] === 1 && !$primaryCategory) {
         $primaryCategory = $cc;
-    } else {
+        $seenCatIds[$cid] = true;
+    } elseif (empty($seenCatIds[$cid])) {
         $secondaryCategories[] = $cc;
+        $seenCatIds[$cid] = true;
     }
 }
 if (!$primaryCategory && !empty($prompt['category_name'])) {
     $primaryCategory = [
-        'id' => $prompt['category_id'] ?? 0,
+        'id' => (int)($prompt['category_id'] ?? 0),
         'name' => $prompt['category_name'],
         'slug' => $prompt['category_slug'] ?? '',
         'icon_name' => 'terminal',
         'color_hex' => '#10b981'
     ];
+    if ($primaryCategory['id'] > 0) {
+        $seenCatIds[$primaryCategory['id']] = true;
+    }
 }
+
+// Also merge secondary categories from content_secondary_categories if present
+if (\App\Models\Content::hasSecondaryCategoriesTable()) {
+    try {
+        $extraSecondary = \App\Core\Database::query(
+            "SELECT cat.id, cat.name, cat.slug, cat.icon_name, cat.color_hex
+             FROM content_secondary_categories csc
+             JOIN categories cat ON csc.category_id = cat.id
+             WHERE csc.content_id = ?
+             ORDER BY cat.name ASC",
+            [$prompt['id']]
+        );
+        foreach ($extraSecondary as $sec) {
+            $cid = (int)$sec['id'];
+            if (empty($seenCatIds[$cid])) {
+                $secondaryCategories[] = $sec;
+                $seenCatIds[$cid] = true;
+            }
+        }
+    } catch (\Throwable $e) {}
+}
+
+// Related Prompts (matches primary & secondary categories + falls back to popular prompts of same type)
+$relatedPrompts = [];
+try {
+    $relatedPrompts = \App\Models\Content::getRelatedPrompts(
+        (int)$prompt['id'],
+        $isImageEngine,
+        (int)($primaryCategory['id'] ?? $prompt['category_id'] ?? 0),
+        array_map(fn($sc) => (int)$sc['id'], $secondaryCategories),
+        4
+    );
+} catch (\Throwable $e) {}
 ?>
 
 <div class="container" style="padding-top: 2rem; margin-bottom: 5rem;">
@@ -69,26 +100,28 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
 
     <!-- Category & Subcategory Breadcrumbs Hierarchy -->
     <div style="font-size: 0.85rem; color: var(--ts-text-muted); margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-      <a href="<?= url('/prompts') ?>" style="color: var(--ts-text-secondary); text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;" class="ts-breadcrumb-link">
-        <i data-lucide="terminal" style="width: 14px; height: 14px; color: var(--ts-primary);"></i>
-        <span>Prompts Hub</span>
+      <a href="<?= $promptCategoryBaseUrl ?>" style="color: var(--ts-text-secondary); text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem;" class="ts-breadcrumb-link">
+        <i data-lucide="<?= $isImageEngine ? 'image' : 'terminal' ?>" style="width: 14px; height: 14px; color: var(--ts-primary);"></i>
+        <span><?= $isImageEngine ? 'Image Prompts' : 'Text Prompts' ?></span>
       </a>
       <span>&rsaquo;</span>
       <?php if (!empty($prompt['parent_category_name']) && !empty($prompt['parent_category_slug'])): ?>
         <?php 
-          $parentUrl = ($prompt['parent_category_slug'] === 'ai-image-prompts') 
-            ? url('/prompts/images') 
-            : url('/prompts?category=' . urlencode($prompt['parent_category_slug']));
+          $parentUrl = ($prompt['parent_category_slug'] === 'ai-image-prompts')
+            ? url('/prompts/images')
+            : ($promptCategoryBaseUrl . '?category=' . urlencode($prompt['parent_category_slug']));
         ?>
         <a href="<?= $parentUrl ?>" style="color: var(--ts-text-secondary); text-decoration: none;" class="ts-breadcrumb-link">
           <?= htmlspecialchars($prompt['parent_category_name']) ?>
         </a>
         <span>&rsaquo;</span>
       <?php endif; ?>
-      <a href="<?= url('/prompts?category=' . urlencode($prompt['category_slug'] ?? '')) ?>" style="color: var(--ts-primary); font-weight: 700; text-decoration: none;" class="ts-breadcrumb-link">
-        <?= htmlspecialchars($prompt['category_name'] ?? 'Library') ?>
-      </a>
-      <span>&rsaquo;</span>
+      <?php if (!empty($prompt['category_slug'])): ?>
+        <a href="<?= $promptCategoryBaseUrl . '?category=' . urlencode($prompt['category_slug']) ?>" style="color: var(--ts-primary); font-weight: 700; text-decoration: none;" class="ts-breadcrumb-link">
+          <?= htmlspecialchars($prompt['category_name'] ?? 'Library') ?>
+        </a>
+        <span>&rsaquo;</span>
+      <?php endif; ?>
       <span style="color: var(--ts-text-primary); font-weight: 700;"><?= htmlspecialchars($prompt['title']) ?></span>
     </div>
 
@@ -96,17 +129,17 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
     <div style="margin-bottom: 2rem;">
       <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap;">
         <span class="ts-badge <?= $isImageEngine ? 'ts-badge-pink' : 'ts-badge-green' ?>" style="font-weight: 800;">
-          <?= $isImageEngine ? '🎨 Visual Generative Blueprint' : '⚡ System / LLM Prompt Blueprint' ?>
+          <?= $isImageEngine ? '🎨 Image Prompt' : '⚡ Text Prompt' ?>
         </span>
 
-        <?php if (!empty($primaryCategory['name'])): ?>
-          <a href="<?= url('/category/' . urlencode($primaryCategory['slug']) . '?entity=' . $entityKind) ?>" class="ts-badge ts-badge-cyan" style="text-decoration: none; font-weight: 700;" title="Primary Entity Category">
+        <?php if (!empty($primaryCategory['name']) && !empty($primaryCategory['slug'])): ?>
+          <a href="<?= $promptCategoryBaseUrl . '?category=' . urlencode($primaryCategory['slug']) ?>" class="ts-badge ts-badge-cyan" style="text-decoration: none; font-weight: 700;" title="Filter <?= $isImageEngine ? 'Image' : 'Text' ?> Prompts by <?= htmlspecialchars($primaryCategory['name']) ?>">
             ⭐ <?= htmlspecialchars($primaryCategory['name']) ?>
           </a>
         <?php endif; ?>
 
         <?php foreach ($secondaryCategories as $secCat): ?>
-          <a href="<?= url('/category/' . urlencode($secCat['slug']) . '?entity=' . $entityKind) ?>" class="ts-badge ts-badge-indigo" style="text-decoration: none; font-size: 0.76rem;" title="Secondary Category">
+          <a href="<?= $promptCategoryBaseUrl . '?category=' . urlencode($secCat['slug']) ?>" class="ts-badge ts-badge-indigo" style="text-decoration: none; font-size: 0.76rem;" title="Filter <?= $isImageEngine ? 'Image' : 'Text' ?> Prompts by <?= htmlspecialchars($secCat['name']) ?>">
             #<?= htmlspecialchars($secCat['name']) ?>
           </a>
         <?php endforeach; ?>
@@ -230,9 +263,32 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
 
         <!-- Thumbnail Strip if Multiple Images Exist -->
         <?php if (count($allImages) > 1): ?>
+          <script>
+          window.switchMainGalleryImg = function(idx, imgUrl, caption) {
+              var mainImg = document.getElementById('main-gallery-img');
+              var mainCaption = document.getElementById('main-gallery-caption');
+              if (mainImg) {
+                  mainImg.style.opacity = '0.2';
+                  setTimeout(function() {
+                      mainImg.src = imgUrl;
+                      mainImg.style.opacity = '1';
+                  }, 120);
+              }
+              if (mainCaption) {
+                  mainCaption.textContent = caption || '';
+              }
+              document.querySelectorAll('.gallery-thumb-item').forEach(function(el) {
+                  el.style.borderColor = 'var(--ts-border-subtle)';
+              });
+              var activeThumb = document.querySelector('.gallery-thumb-item[data-idx="' + idx + '"]');
+              if (activeThumb) {
+                  activeThumb.style.borderColor = 'var(--ts-primary)';
+              }
+          };
+          </script>
           <div style="display: flex; gap: 0.75rem; margin-top: 1rem; overflow-x: auto; padding-bottom: 0.5rem;">
             <?php foreach ($allImages as $idx => $img): ?>
-              <div onclick="switchMainGalleryImg(<?= $idx ?>, '<?= htmlspecialchars(addslashes($img['image_url'])) ?>', '<?= htmlspecialchars(addslashes($img['caption'])) ?>')" style="width: 80px; height: 80px; border-radius: 8px; overflow: hidden; border: 2px solid <?= $idx === 0 ? 'var(--ts-primary)' : 'var(--ts-border-subtle)' ?>; cursor: pointer; flex-shrink: 0; transition: border-color 0.2s ease;" class="gallery-thumb-item" data-idx="<?= $idx ?>">
+              <div onclick="window.switchMainGalleryImg(<?= (int)$idx ?>, <?= htmlspecialchars(json_encode($img['image_url']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($img['caption'] ?? ''), ENT_QUOTES, 'UTF-8') ?>)" style="width: 80px; height: 80px; border-radius: 8px; overflow: hidden; border: 2px solid <?= $idx === 0 ? 'var(--ts-primary)' : 'var(--ts-border-subtle)' ?>; cursor: pointer; flex-shrink: 0; transition: border-color 0.2s ease;" class="gallery-thumb-item" data-idx="<?= (int)$idx ?>">
                 <img src="<?= htmlspecialchars($img['image_url']) ?>" alt="Thumb" style="width: 100%; height: 100%; object-fit: cover;">
               </div>
             <?php endforeach; ?>
@@ -271,7 +327,7 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
     <div class="ts-card" style="margin-bottom: 2rem; border-radius: 14px; padding: 1.25rem 1.5rem; background: var(--ts-bg-surface); border: 1px solid var(--ts-border-main);">
       <div style="font-weight: 700; font-size: 0.92rem; color: var(--ts-text-primary); margin-bottom: 0.85rem; display: flex; align-items: center; gap: 0.45rem;">
         <i data-lucide="sliders" style="width: 16px; height: 16px; color: var(--ts-primary);"></i>
-        <span>Blueprint Parameters &amp; Engine Metadata</span>
+        <span>Prompt Parameters &amp; Engine Metadata</span>
       </div>
 
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem;">
@@ -385,12 +441,12 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
       </div>
     <?php endif; ?>
 
-    <!-- Tab Header: Blueprint Script vs. Creator Crypto Tip Jar -->
+    <!-- Tab Header: Prompt Script vs. Creator Crypto Tip Jar -->
     <div style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--ts-border-main); padding-bottom: 0.5rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
       <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
         <button type="button" id="tab-btn-blueprint" onclick="switchPromptPane('blueprint')" class="ts-btn ts-btn-primary ts-btn-sm" style="font-weight: 700;">
           <i data-lucide="terminal" style="width: 14px; height: 14px;"></i>
-          <span>Blueprint Script</span>
+          <span>Prompt Script</span>
         </button>
         <button type="button" id="tab-btn-tipjar" onclick="switchPromptPane('tipjar')" class="ts-btn ts-btn-outline ts-btn-sm" style="font-weight: 700; color: #f59e0b; border-color: rgba(245,158,11,0.35);">
           <i data-lucide="coins" style="width: 14px; height: 14px;"></i>
@@ -411,12 +467,12 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
       </div>
     </div>
 
-    <!-- PANE 1: Generated Prompt Blueprint with Half-Visible Teaser & Direct Ad Trigger -->
+    <!-- PANE 1: Generated Prompt with Half-Visible Teaser & Direct Ad Trigger -->
     <div id="pane-blueprint" class="ts-card" style="margin-bottom: 2.25rem; border-radius: 16px; border: 1px solid var(--ts-border-main); background: var(--ts-bg-surface); padding: 1.75rem; position: relative;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
         <div style="display: flex; align-items: center; gap: 0.6rem;">
           <span style="font-family: var(--ts-font-mono); font-size: 0.8rem; font-weight: 700; color: #818cf8; background: rgba(99,102,241,0.12); padding: 0.2rem 0.55rem; border-radius: 6px;">
-            BLUEPRINT OUTPUT
+            PROMPT OUTPUT
           </span>
           <h3 style="font-size: 1.15rem; margin: 0; color: var(--ts-text-primary);">Configured Prompt Script</h3>
         </div>
@@ -425,13 +481,12 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
 
       <!-- Half-Visible Teaser Wrapper -->
       <div id="prompt-preview-container" class="prompt-half-visible no-copy-inject" style="position: relative; max-height: 140px; overflow: hidden; border-radius: 10px; border: 1px solid var(--ts-border-main); background: #080c16; transition: max-height 0.4s ease;">
-        <textarea id="raw-prompt-template" style="display: none;"><?= htmlspecialchars($prompt['prompt_template'] ?? '') ?></textarea>
         <pre class="no-copy-inject" style="margin: 0; padding: 1.25rem; font-family: var(--ts-font-mono); font-size: 0.88rem; white-space: pre-wrap; word-break: break-word; color: #34d399; line-height: 1.6;"><code id="rendered-prompt-output" class="language-markdown"><?= htmlspecialchars($prompt['prompt_template'] ?? '') ?></code></pre>
         
         <!-- Gradient Blurred Fade Mask -->
         <div id="prompt-fade-overlay" style="position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 15%, rgba(8,12,22,0.75) 60%, rgba(8,12,22,0.98) 100%); pointer-events: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 0.75rem;">
           <span style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; letter-spacing: 0.05em; text-transform: uppercase;">
-            🔒 Full Blueprint Hidden &bull; Unlock Below
+            🔒 Full Prompt Hidden &bull; Unlock Below
           </span>
         </div>
       </div>
@@ -440,7 +495,7 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
       <div style="margin-top: 1.25rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
         <button id="btn-copy-prompt" data-prompt-id="<?= $prompt['id'] ?>" data-ad-url="<?= htmlspecialchars($adUrl) ?>" class="ts-btn ts-btn-primary" style="padding: 0.85rem 2.2rem; font-size: 1.05rem; font-weight: 800; border-radius: 12px; background: linear-gradient(135deg, #6366f1, #06b6d4); box-shadow: 0 4px 20px rgba(99,102,241,0.4); display: inline-flex; align-items: center; gap: 0.65rem; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
           <i data-lucide="unlock" id="copy-btn-icon" style="width: 20px; height: 20px;"></i>
-          <span id="copy-btn-label">Unlock Full Blueprint &amp; Copy Prompt 🚀</span>
+          <span id="copy-btn-label">Unlock Full Prompt &amp; Copy 🚀</span>
         </button>
         <span style="font-size: 0.78rem; color: var(--ts-text-muted);">
           1-Click unlocks complete variable template, triggers direct launcher, and copies to clipboard.
@@ -465,7 +520,7 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
               </span>
             </div>
             <p style="margin: 0.25rem 0 0 0; font-size: 0.85rem; color: var(--ts-text-secondary); line-height: 1.4;">
-              <?= htmlspecialchars($prompt['author_headline'] ?? 'Autonomous Engineering Research & Generative Blueprints Contributor') ?>
+              <?= htmlspecialchars($prompt['author_headline'] ?? 'AI Engineering & Generative Prompts Contributor') ?>
             </p>
           </div>
         </div>
@@ -611,14 +666,14 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
       </div>
     <?php endif; ?>
 
-    <!-- Technical Tags -->
+    <!-- Prompt Categories & Tags -->
     <?php $pTags = \App\Core\TagHelper::getTagsForContent((int)$prompt['id']); ?>
     <?php if (!empty($pTags)): ?>
       <div class="ts-card" style="margin-bottom: 2.5rem; border-radius: 14px; padding: 1rem 1.25rem;">
-        <h4 style="font-size: 0.85rem; margin-bottom: 0.6rem; color: var(--ts-text-secondary); text-transform: uppercase; font-weight: 700;">Blueprint Tags</h4>
+        <h4 style="font-size: 0.85rem; margin-bottom: 0.6rem; color: var(--ts-text-secondary); text-transform: uppercase; font-weight: 700;">Prompt Topics &amp; Tags</h4>
         <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
           <?php foreach ($pTags as $pt): ?>
-            <a href="<?= url('/tag/' . $pt['slug']) ?>" class="ts-badge ts-badge-green" style="text-decoration: none;">
+            <a href="<?= $promptCategoryBaseUrl . '?category=' . urlencode($pt['slug']) ?>" class="ts-badge ts-badge-green" style="text-decoration: none;">
               #<?= htmlspecialchars($pt['name']) ?>
             </a>
           <?php endforeach; ?>
@@ -628,50 +683,62 @@ if (!$primaryCategory && !empty($prompt['category_name'])) {
 
     <!-- Related Prompts Grid Section -->
     <?php if (!empty($relatedPrompts)): ?>
-      <div style="margin-bottom: 3rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
-          <h3 style="font-size: 1.25rem; font-weight: 800; margin: 0; color: var(--ts-text-primary);">
-            <?= $isImageEngine ? '🎨 Related Visual Blueprints' : '⚡ Related Prompt Blueprints' ?>
-          </h3>
+      <div class="ts-related-prompts-section" style="margin-bottom: 3rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; gap: 1rem; flex-wrap: wrap;">
+          <div>
+            <h3 style="font-size: 1.25rem; font-weight: 800; margin: 0; color: var(--ts-text-primary);">
+              <?= $isImageEngine ? '🎨 Related Image Prompts' : '⚡ Related Text Prompts' ?>
+            </h3>
+            <p style="margin: 0.2rem 0 0 0; font-size: 0.82rem; color: var(--ts-text-muted);">
+              Matched across primary &amp; secondary categories for this prompt.
+            </p>
+          </div>
           <a href="<?= $isImageEngine ? url('/prompts/images') : url('/prompts') ?>" style="font-size: 0.85rem; color: var(--ts-primary); text-decoration: none; font-weight: 600;">
-            View All &rarr;
+            Explore All <?= $isImageEngine ? 'Image Prompts' : 'Text Prompts' ?> &rarr;
           </a>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.25rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.25rem;">
           <?php foreach ($relatedPrompts as $rp): ?>
             <?php
-              $rpIsImage = (($rp['prompt_type'] ?? '') === 'image');
+              $rpIsImage = (($rp['prompt_type'] ?? '') === 'image') || $isImageEngine;
               $rpImg = !empty($rp['featured_image_url']) ? image_url($rp['featured_image_url']) : '';
               $rpUrl = url('/prompts/' . $rp['slug']);
             ?>
-            <?php if ($rpIsImage && !empty($rpImg) && $rpImg !== 'https://funwithcoding.free.nf/'): ?>
-              <!-- Image Card -->
-              <div onclick="window.location.href='<?= $rpUrl ?>'"
-                   style="position: relative; height: 260px; border-radius: 12px; overflow: hidden; cursor: pointer; border: 1px solid var(--ts-border-main); background: #000; transition: transform 0.2s ease;">
-                <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" style="width: 100%; height: 100%; object-fit: cover;">
-                <div style="position: absolute; inset-x: 0; bottom: 0; background: linear-gradient(to top, rgba(0,0,0,0.95), transparent); padding: 1rem;">
-                  <span class="ts-badge ts-badge-pink" style="font-size: 0.65rem; margin-bottom: 0.25rem;"><?= htmlspecialchars($rp['category_name'] ?? 'Image') ?></span>
-                  <div style="font-size: 0.85rem; font-weight: 700; color: #fff; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            <?php if ($rpIsImage && !empty($rpImg) && $rpImg !== 'https://funwithcoding.free.nf/' && $rpImg !== url('/')): ?>
+              <!-- Image Prompt Card -->
+              <a href="<?= $rpUrl ?>"
+                 style="display: block; position: relative; height: 260px; border-radius: 12px; overflow: hidden; cursor: pointer; border: 1px solid var(--ts-border-main); background: var(--ts-bg-surface-elevated); text-decoration: none; transition: transform 0.2s ease, border-color 0.2s ease;">
+                <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" loading="lazy" style="width: 100%; height: 100%; object-fit: cover;">
+                <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(7,10,18,0.95) 0%, rgba(7,10,18,0.55) 65%, transparent 100%); padding: 1rem;">
+                  <span class="ts-badge ts-badge-pink" style="font-size: 0.65rem; margin-bottom: 0.3rem; display: inline-block;"><?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?></span>
+                  <div style="font-size: 0.88rem; font-weight: 700; color: #ffffff; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
                     <?= htmlspecialchars($rp['title']) ?>
                   </div>
+                  <div style="font-size: 0.72rem; color: #cbd5e1; margin-top: 0.3rem;">
+                    📋 <?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies
+                  </div>
                 </div>
-              </div>
+              </a>
             <?php else: ?>
-              <!-- Text Card -->
-              <div class="ts-card" style="padding: 1rem; border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between;">
+              <!-- Text Prompt Card -->
+              <a href="<?= $rpUrl ?>" class="ts-card" style="padding: 1.1rem; border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; transition: transform 0.2s ease, border-color 0.2s ease;">
                 <div>
-                  <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; margin-bottom: 0.4rem;"><?= htmlspecialchars($rp['category_name'] ?? 'Prompt') ?></span>
-                  <h4 style="font-size: 0.95rem; margin: 0 0 0.35rem 0; line-height: 1.3;">
-                    <a href="<?= $rpUrl ?>" style="color: var(--ts-text-primary); text-decoration: none;">
-                      <?= htmlspecialchars($rp['title']) ?>
-                    </a>
+                  <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; margin-bottom: 0.45rem; display: inline-block;"><?= htmlspecialchars($rp['category_name'] ?? 'Text Prompt') ?></span>
+                  <h4 style="font-size: 0.95rem; margin: 0 0 0.4rem 0; line-height: 1.35; color: var(--ts-text-primary);">
+                    <?= htmlspecialchars($rp['title']) ?>
                   </h4>
+                  <?php if (!empty($rp['summary'])): ?>
+                    <p style="font-size: 0.78rem; color: var(--ts-text-secondary); margin: 0; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
+                      <?= htmlspecialchars($rp['summary']) ?>
+                    </p>
+                  <?php endif; ?>
                 </div>
-                <div style="font-size: 0.75rem; color: var(--ts-text-tertiary); margin-top: 0.5rem;">
-                  📋 <?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies
+                <div style="font-size: 0.75rem; color: var(--ts-text-tertiary); margin-top: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
+                  <span>📋 <?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies</span>
+                  <span style="color: var(--ts-primary); font-weight: 700;">Open &rarr;</span>
                 </div>
-              </div>
+              </a>
             <?php endif; ?>
           <?php endforeach; ?>
         </div>
@@ -1030,7 +1097,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(textToCopy).then(() => {
                     if (typeof showToast === 'function') {
-                        showToast('Prompt blueprint unlocked & copied! 🚀 Ready to paste into your AI model.', 'success');
+                        showToast('Prompt unlocked & copied! 🚀 Ready to paste into your AI model.', 'success');
                     }
                 }).catch(() => {
                     copyFallback(textToCopy);
@@ -1059,7 +1126,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             document.execCommand('copy');
             if (typeof showToast === 'function') {
-                showToast('Prompt blueprint unlocked and copied! 🚀', 'success');
+                showToast('Prompt unlocked and copied! 🚀', 'success');
             }
         } catch(e) {}
         document.body.removeChild(temp);
@@ -1092,23 +1159,25 @@ async function quickFollowCategory(catId, btn) {
     }
 }
 
-function switchMainGalleryImg(idx, url, caption) {
-    const mainImg = document.getElementById('mainHeroVisual');
-    const mainCaption = document.getElementById('mainHeroCaption');
-    if (mainImg) {
-        mainImg.style.opacity = '0';
-        setTimeout(() => {
-            mainImg.src = url;
-            mainImg.style.opacity = '1';
-        }, 150);
-    }
-    if (mainCaption) mainCaption.textContent = caption;
-    
-    document.querySelectorAll('.gallery-thumb-item').forEach(el => {
-        el.style.borderColor = 'var(--ts-border-subtle)';
-    });
-    const activeThumb = document.querySelector(`.gallery-thumb-item[data-idx="${idx}"]`);
-    if (activeThumb) activeThumb.style.borderColor = 'var(--ts-primary)';
+if (typeof window.switchMainGalleryImg !== 'function') {
+    window.switchMainGalleryImg = function(idx, imgUrl, caption) {
+        const mainImg = document.getElementById('main-gallery-img');
+        const mainCaption = document.getElementById('main-gallery-caption');
+        if (mainImg) {
+            mainImg.style.opacity = '0.2';
+            setTimeout(() => {
+                mainImg.src = imgUrl;
+                mainImg.style.opacity = '1';
+            }, 120);
+        }
+        if (mainCaption) mainCaption.textContent = caption || '';
+
+        document.querySelectorAll('.gallery-thumb-item').forEach(el => {
+            el.style.borderColor = 'var(--ts-border-subtle)';
+        });
+        const activeThumb = document.querySelector(`.gallery-thumb-item[data-idx="${idx}"]`);
+        if (activeThumb) activeThumb.style.borderColor = 'var(--ts-primary)';
+    };
 }
 </script>
 

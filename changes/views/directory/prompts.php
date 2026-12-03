@@ -343,10 +343,10 @@
             </div>
 
             <!-- Bottom Gradient Scrim Overlay with Title & Metadata -->
-            <div style="position: absolute; inset-x: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
+            <div style="position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.7) 65%, transparent 100%); padding: 1.25rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none;">
               <div style="display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.35rem;">
                 <span class="ts-badge" style="font-size: 0.65rem; padding: 0.1rem 0.45rem; background: rgba(56,189,248,0.2); color: #38bdf8;">
-                  <?= htmlspecialchars($p['category_name'] ?? 'Image Blueprint') ?>
+                  <?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>
                 </span>
               </div>
 
@@ -357,20 +357,20 @@
               <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: #94a3b8;">
                 <span><i data-lucide="copy" style="width: 10px; height: 10px; display: inline;"></i> <?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
                 <span style="color: #38bdf8; font-weight: 600; display: flex; align-items: center; gap: 0.2rem;">
-                  View Blueprint <i data-lucide="arrow-right" style="width: 10px; height: 10px;"></i>
+                  View Prompt <i data-lucide="arrow-right" style="width: 10px; height: 10px;"></i>
                 </span>
               </div>
             </div>
           </div>
 
         <?php else: ?>
-          <!-- PURE TEXT / CODE PROMPT BLUEPRINT CARD -->
+          <!-- PURE TEXT / CODE PROMPT CARD -->
           <div class="ts-card" style="display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid var(--ts-border-main); border-radius: 12px; transition: transform 0.2s ease, box-shadow 0.2s ease;">
             <!-- Sleek Code & Terminal Header (Strictly No Image Attached) -->
             <div style="background: linear-gradient(135deg, rgba(6,182,212,0.06) 0%, rgba(99,102,241,0.06) 100%); border-bottom: 1px solid var(--ts-border-main); padding: 0.75rem 1.25rem; display: flex; align-items: center; justify-content: space-between;">
               <div style="display: flex; align-items: center; gap: 0.4rem;">
                 <i data-lucide="terminal" style="width: 15px; height: 15px; color: #38bdf8;"></i>
-                <span style="font-family: var(--ts-font-mono); font-size: 0.75rem; color: var(--ts-text-muted); font-weight: 600;">CODE BLUEPRINT</span>
+                <span style="font-family: var(--ts-font-mono); font-size: 0.75rem; color: var(--ts-text-muted); font-weight: 600;">TEXT PROMPT</span>
               </div>
               <span class="ts-badge ts-badge-green" style="font-size: 0.68rem; padding: 0.15rem 0.5rem;">
                 <?= htmlspecialchars($p['category_name'] ?? 'Prompt') ?>
@@ -403,14 +403,14 @@
                   <?= htmlspecialchars(substr($promptText, 0, 75)) ?>...
                 </span>
                 <span class="ts-badge ts-badge-cyan" style="font-size: 0.68rem; padding: 0.15rem 0.45rem; flex-shrink: 0;">
-                  <i data-lucide="lock" style="width: 10px; height: 10px; display: inline;"></i> Blueprint
+                  <i data-lucide="lock" style="width: 10px; height: 10px; display: inline;"></i> Prompt
                 </span>
               </div>
 
               <div style="display: flex; gap: 0.5rem;">
                 <a href="<?= $singlePromptUrl ?>" 
                    class="ts-btn ts-btn-primary ts-btn-sm" style="flex: 1; text-align: center; font-weight: 700;">
-                  View Blueprint &amp; Copy ⚡
+                  View Prompt &amp; Copy ⚡
                 </a>
               </div>
             </div>

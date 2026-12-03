@@ -35,6 +35,110 @@ class NotificationHelper {
         return self::send($userId, $type, $title, $message, $actionUrl, $metadata);
     }
 
+    /**
+     * Resolve exact human-readable label, title, and reliable clickable URL for any reported or referenced entity.
+     */
+    public static function resolveEntityContext(string $entityType, int $entityId): array {
+        $type = strtolower(trim($entityType));
+        $result = [
+            'type_label' => ucfirst(str_replace('_', ' ', $type ?: 'Content')),
+            'title' => '#' . $entityId,
+            'url' => '/notifications',
+            'exists' => false
+        ];
+
+        if ($entityId <= 0) {
+            return $result;
+        }
+
+        try {
+            if ($type === 'comment') {
+                $row = Database::fetch("
+                    SELECT cm.id, LEFT(cm.body, 80) AS snippet, c.title, c.slug, c.content_type, p.prompt_type
+                    FROM comments cm
+                    LEFT JOIN contents c ON cm.content_id = c.id
+                    LEFT JOIN prompts p ON c.id = p.content_id
+                    WHERE cm.id = ? LIMIT 1
+                ", [$entityId]);
+                if ($row) {
+                    $result['type_label'] = 'Comment';
+                    $result['title'] = !empty($row['title']) ? ('Comment on "' . $row['title'] . '"') : ('Comment #' . $entityId);
+                    $result['exists'] = true;
+                    if (!empty($row['slug'])) {
+                        $prefix = self::contentRoutePrefix((string)($row['content_type'] ?? 'article'));
+                        $result['url'] = '/' . $prefix . '/' . $row['slug'] . '#comment-' . (int)$row['id'];
+                    }
+                    return $result;
+                }
+            } elseif ($type === 'author') {
+                $row = Database::fetch("SELECT id, display_name, slug FROM authors WHERE id = ? LIMIT 1", [$entityId]);
+                if ($row) {
+                    $result['type_label'] = 'Creator Profile';
+                    $result['title'] = (string)($row['display_name'] ?: ('Author #' . $entityId));
+                    $result['url'] = '/author/' . $row['slug'];
+                    $result['exists'] = true;
+                    return $result;
+                }
+            } elseif ($type === 'user') {
+                $row = Database::fetch("SELECT id, username FROM users WHERE id = ? LIMIT 1", [$entityId]);
+                if ($row) {
+                    $result['type_label'] = 'User Account';
+                    $result['title'] = '@' . ($row['username'] ?: $entityId);
+                    $result['url'] = '/user/' . urlencode((string)$row['username']);
+                    $result['exists'] = true;
+                    return $result;
+                }
+            } elseif ($type === 'ticket' || $type === 'support_ticket') {
+                $row = Database::fetch("SELECT ticket_number, subject FROM support_tickets WHERE id = ? LIMIT 1", [$entityId]);
+                if ($row) {
+                    $result['type_label'] = 'Support Ticket';
+                    $result['title'] = $row['subject'] . ' (#' . $row['ticket_number'] . ')';
+                    $result['url'] = '/support/ticket/' . urlencode((string)$row['ticket_number']);
+                    $result['exists'] = true;
+                    return $result;
+                }
+            } else {
+                // Content entities: prompt, image_prompt, article, ai_tool, gpt_listing, campaign, job
+                $row = Database::fetch("
+                    SELECT c.id, c.title, c.slug, c.content_type, p.prompt_type
+                    FROM contents c
+                    LEFT JOIN prompts p ON c.id = p.content_id
+                    WHERE c.id = ? LIMIT 1
+                ", [$entityId]);
+                if ($row) {
+                    $ct = (string)($row['content_type'] ?? 'article');
+                    $isImgPrompt = ($ct === 'prompt' && (($row['prompt_type'] ?? '') === 'image'));
+                    $labels = [
+                        'prompt' => $isImgPrompt ? 'Image Prompt' : 'Text Prompt',
+                        'article' => 'Article',
+                        'ai_tool' => 'AI Tool',
+                        'gpt_listing' => 'Custom GPT',
+                        'campaign' => 'Challenge',
+                        'job' => 'Job Listing'
+                    ];
+                    $result['type_label'] = $labels[$ct] ?? ucfirst($ct);
+                    $result['title'] = (string)$row['title'];
+                    $result['url'] = '/' . self::contentRoutePrefix($ct) . '/' . $row['slug'];
+                    $result['exists'] = true;
+                    return $result;
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        return $result;
+    }
+
+    public static function contentRoutePrefix(string $contentType): string {
+        return match ($contentType) {
+            'prompt' => 'prompts',
+            'ai_tool' => 'tools',
+            'gpt_listing' => 'gpts',
+            'campaign' => 'campaigns',
+            'job' => 'jobs',
+            default => 'article',
+        };
+    }
+
     public static function getUnreadCount(int $userId): int {
         if ($userId <= 0) return 0;
         try {

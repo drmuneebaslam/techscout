@@ -13,7 +13,7 @@
         Explore by <span style="background: linear-gradient(135deg, #38bdf8, #6366f1); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Categories &amp; Subcategories</span>
       </h1>
       <p style="font-size: 1.05rem; color: var(--ts-text-secondary); line-height: 1.6; margin-bottom: 1.5rem;">
-        Subscribe to root categories or specialized subcategories to personalize your engineering radar. Following any category curates technical deep dives, prompts, tools, and GPT blueprints into your personalized discovery tracks.
+        Browse and follow categories scoped automatically to currently active TechScout modules. Discover curated Image Prompts, Text Prompts, and enabled resources organized by primary and secondary categories.
       </p>
 
       <!-- Instant Live Search Box -->
@@ -57,7 +57,7 @@
                   </a>
                 </h2>
                 <span style="font-size: 0.75rem; color: var(--ts-text-secondary);">
-                  <?= count($subs) ?> Subcategories &bull; <span class="follower-count-<?= $root['id'] ?>"><?= number_format($followers) ?></span> subscribers
+                  <?= number_format((int)($root['total_items'] ?? 0)) ?> items &bull; <?= count($subs) ?> Subcategories &bull; <span class="follower-count-<?= $root['id'] ?>"><?= number_format($followers) ?></span> subscribers
                 </span>
               </div>
             </div>
@@ -83,6 +83,9 @@
                   <a href="<?= url('/category/' . $sub['slug']) ?>" style="color: var(--ts-text-secondary); text-decoration: none; display: flex; align-items: center; gap: 0.3rem;">
                     <i data-lucide="<?= htmlspecialchars($sub['icon_name'] ?: 'tag') ?>" style="width: 11px; height: 11px; color: <?= htmlspecialchars($sub['color_hex'] ?: '#38bdf8') ?>;"></i>
                     <span><?= htmlspecialchars($sub['name']) ?></span>
+                    <?php if ((int)($sub['total_items'] ?? 0) > 0): ?>
+                      <span style="font-size: 0.68rem; opacity: 0.75;">(<?= (int)$sub['total_items'] ?>)</span>
+                    <?php endif; ?>
                   </a>
                   <button type="button" title="Subscribe to subcategory" onclick="toggleCategorySubscription(<?= $sub['id'] ?>, this)" style="background: transparent; border: none; cursor: pointer; padding: 0; color: <?= $isChildSubbed ? '#10b981' : 'var(--ts-text-muted)' ?>; display: inline-flex; align-items: center;">
                     <i data-lucide="<?= $isChildSubbed ? 'check-circle-2' : 'plus' ?>" style="width: 12px; height: 12px;"></i>

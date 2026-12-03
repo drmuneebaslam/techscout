@@ -19,12 +19,12 @@
 
   <!-- Hero Header -->
   <div style="text-align: center; margin-bottom: 2.5rem;">
-    <span class="ts-badge ts-badge-cyan" style="margin-bottom: 0.75rem;">Prompt Blueprint Taxonomy</span>
+    <span class="ts-badge ts-badge-cyan" style="margin-bottom: 0.75rem;">Prompt Taxonomy Hub</span>
     <h1 style="font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 800; margin-bottom: 0.5rem;">
-      Prompt Categories &amp; Architectures
+      Prompt Categories &amp; Collections
     </h1>
     <p style="color: var(--ts-text-secondary); max-width: 680px; margin: 0 auto; font-size: 1.05rem;">
-      Browse specialized prompt blueprint taxonomies strictly segregated into visual diffusion imagery and LLM software system engineering.
+      Browse specialized prompt categories organized into AI Image Prompts and Text &amp; LLM Prompts.
     </p>
 
     <!-- Navigation Switcher -->
@@ -87,13 +87,13 @@
               <?= htmlspecialchars($cat['name']) ?>
             </h3>
             <p style="font-size: 0.82rem; color: var(--ts-text-secondary); line-height: 1.45; margin: 0 0 0.75rem 0;">
-              <?= htmlspecialchars($cat['description'] ?: 'High-fidelity generative visual blueprints.') ?>
+              <?= htmlspecialchars($cat['description'] ?: 'High-fidelity AI image prompts and visual generation styles.') ?>
             </p>
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: var(--ts-text-tertiary); border-top: 1px solid rgba(148,163,184,0.1); padding-top: 0.65rem;">
             <span><i data-lucide="copy" style="width: 11px; height: 11px; display: inline;"></i> <?= number_format($copies) ?> copies</span>
-            <span style="color: #ec4899; font-weight: 600;">Browse Blueprints &rarr;</span>
+            <span style="color: #ec4899; font-weight: 600;">Browse Image Prompts &rarr;</span>
           </div>
         </div>
       <?php endforeach; ?>
@@ -143,7 +143,7 @@
               <?= htmlspecialchars($cat['name']) ?>
             </h3>
             <p style="font-size: 0.82rem; color: var(--ts-text-secondary); line-height: 1.45; margin: 0 0 0.75rem 0;">
-              <?= htmlspecialchars($cat['description'] ?: 'Production engineering prompt blueprints.') ?>
+              <?= htmlspecialchars($cat['description'] ?: 'Production engineering text and LLM prompts.') ?>
             </p>
           </div>
 

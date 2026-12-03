@@ -459,7 +459,7 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
           <?php $unreadNotifCount = \App\Core\NotificationHelper::getUnreadCount((int)$user['id']); ?>
           <!-- In-App Notification Center Trigger -->
           <div class="ts-profile-menu-wrap" id="notif-center-wrap" style="position: relative;">
-            <button class="ts-btn ts-btn-outline ts-btn-sm" id="notif-bell-btn" onclick="toggleNotifDropdown()" title="Notifications" style="position: relative; padding: 0.4rem 0.6rem;">
+            <button type="button" class="ts-btn ts-btn-outline ts-btn-sm" id="notif-bell-btn" onclick="toggleNotifDropdown(event)" title="Notifications" style="position: relative; padding: 0.4rem 0.6rem;">
               <i data-lucide="bell" style="width: 16px; height: 16px;"></i>
               <span id="notif-badge" class="notif-badge-pill" style="<?= $unreadNotifCount > 0 ? 'display: flex;' : 'display: none;' ?> position: absolute; top: -5px; right: -5px; background: #ec4899; color: #fff; font-size: 0.65rem; font-weight: 800; border-radius: 999px; min-width: 18px; height: 18px; align-items: center; justify-content: center; padding: 0 4px; box-shadow: 0 0 10px rgba(236,72,153,0.6);">
                 <?= $unreadNotifCount > 99 ? '99+' : $unreadNotifCount ?>
@@ -844,12 +844,12 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
     <div class="search-box-card">
       <div class="search-input-wrap">
         <i data-lucide="search" style="color: var(--ts-primary);"></i>
-        <input type="text" id="modal-search-input" placeholder="Search technical articles, AI tools, prompts, GPTs..." autocomplete="off">
+        <input type="text" id="modal-search-input" placeholder="Search active sections &amp; AI prompts..." autocomplete="off">
         <span style="font-size: 0.75rem; color: var(--ts-text-tertiary); background: var(--ts-bg-surface-elevated); padding: 0.2rem 0.5rem; border-radius: 4px;">ESC to close</span>
       </div>
       <div id="modal-search-results" class="search-results-list">
         <div style="padding: 1.5rem; text-align: center; color: var(--ts-text-tertiary);">
-          Type to instantly search across all TechScout modules...
+          Type to instantly search across active TechScout modules...
         </div>
       </div>
     </div>
@@ -868,7 +868,25 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
   <script>
   let currentDropdownFilter = 'all';
 
-  async function toggleNotifDropdown() {
+  function getNotifApiBase() {
+    let base = (typeof getTsApiBase === 'function') ? getTsApiBase() : '<?= rtrim(url('/'), '/') ?>';
+    if (!base) base = '';
+    return String(base).replace(/\/+$/, '');
+  }
+
+  function escapeNotifHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async function toggleNotifDropdown(e) {
+    if (e && typeof e.stopPropagation === 'function') {
+      e.stopPropagation();
+    }
     const dd = document.getElementById('notif-dropdown');
     if (!dd) return;
     const isShowing = dd.style.display === 'block';
@@ -882,11 +900,13 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
   function switchDropdownFilter(filter, btn) {
     currentDropdownFilter = filter;
     document.querySelectorAll('.notif-dd-tab').forEach(el => {
+      el.classList.remove('active');
       el.style.border = '1px solid rgba(148,163,184,0.15)';
       el.style.background = 'transparent';
       el.style.color = '#94a3b8';
     });
     if (btn) {
+      btn.classList.add('active');
       btn.style.border = '1px solid rgba(99,102,241,0.4)';
       btn.style.background = 'rgba(99,102,241,0.25)';
       btn.style.color = '#f8fafc';
@@ -898,25 +918,43 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
     const container = document.getElementById('notif-items-container');
     if (!container) return;
 
+    container.innerHTML = `
+      <div style="text-align: center; padding: 2.25rem 1rem; color: var(--ts-text-muted); font-size: 0.85rem;">
+        <div style="display: inline-block; width: 20px; height: 20px; border: 2px solid rgba(56,189,248,0.3); border-top-color: #38bdf8; border-radius: 50%; animation: tsSpin 0.8s linear infinite; margin-bottom: 0.5rem;"></div>
+        <div>Loading live alerts...</div>
+      </div>
+    `;
+
     try {
-      const baseUrl = typeof getTsApiBase === 'function' ? getTsApiBase() : '<?= url('') ?>';
+      const baseUrl = getNotifApiBase();
       const filterParam = filter !== 'all' ? `&filter=${encodeURIComponent(filter)}` : '';
       const res = await fetch(`${baseUrl}/api/v1/notifications?per_page=20${filterParam}`, {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'Accept': 'application/json'
+        }
       });
+
+      if (!res.ok) {
+        throw new Error('HTTP ' + res.status);
+      }
+
       const data = await res.json();
 
-      if (data.success && data.notifications) {
-        // Update unread badge in header
+      if (data && data.success && Array.isArray(data.notifications)) {
+        const unreadCount = parseInt(data.unread_count || 0, 10);
         const badge = document.getElementById('notif-badge');
         if (badge) {
-          badge.innerText = data.unread_count > 99 ? '99+' : data.unread_count;
-          badge.style.display = data.unread_count > 0 ? 'flex' : 'none';
+          badge.innerText = unreadCount > 99 ? '99+' : String(unreadCount);
+          badge.style.display = unreadCount > 0 ? 'flex' : 'none';
         }
 
         const unreadPill = document.getElementById('notif-dropdown-unread-pill');
         if (unreadPill) {
-          unreadPill.innerText = data.unread_count > 0 ? `(${data.unread_count} unread)` : '';
+          unreadPill.innerText = unreadCount > 0 ? `(${unreadCount} unread)` : '';
         }
 
         const totalLabel = document.getElementById('notif-dd-total-count');
@@ -926,53 +964,51 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
 
         if (data.notifications.length === 0) {
           container.innerHTML = `
-            <div style="text-align: center; padding: 3rem 1.5rem; color: #94a3b8;">
-              <div style="width: 44px; height: 44px; border-radius: 50%; background: rgba(148,163,184,0.08); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 0.75rem; color: #64748b;">
+            <div style="text-align: center; padding: 3rem 1.5rem; color: var(--ts-text-muted);">
+              <div style="width: 44px; height: 44px; border-radius: 50%; background: rgba(148,163,184,0.08); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 0.75rem; color: var(--ts-text-muted);">
                 <i data-lucide="bell-off" style="width: 22px; height: 22px;"></i>
               </div>
-              <div style="font-size: 0.9rem; font-weight: 600; color: #f8fafc; margin-bottom: 0.2rem;">All Caught Up!</div>
-              <div style="font-size: 0.78rem; color: #64748b;">No ${filter !== 'all' ? filter : ''} notifications at this time.</div>
+              <div style="font-size: 0.9rem; font-weight: 600; color: var(--ts-text-primary); margin-bottom: 0.2rem;">All Caught Up!</div>
+              <div style="font-size: 0.78rem; color: var(--ts-text-muted);">No ${filter !== 'all' ? escapeNotifHtml(filter) : ''} notifications at this time.</div>
             </div>
           `;
         } else {
           let html = '';
           data.notifications.forEach(n => {
-            const isUnread = n.is_read == 0;
-            const iconName = n.icon || 'bell';
-            const iconColor = n.color || '#38bdf8';
-            const typeLabel = n.type_label || 'UPDATE';
-            const badgeClass = n.badge_class || 'ts-badge-blue';
-            const actionLabel = n.action_label || 'View ↗';
-            const relTime = n.relative_time || (n.created_at ? n.created_at.substring(0, 16) : '');
+            const nid = parseInt(n.id, 10) || 0;
+            const isUnread = Number(n.is_read) === 0;
+            const iconName = escapeNotifHtml(n.icon || 'bell');
+            const iconColor = escapeNotifHtml(n.color || '#38bdf8');
+            const typeLabel = escapeNotifHtml(n.type_label || 'UPDATE');
+            const badgeClass = escapeNotifHtml(n.badge_class || 'ts-badge-blue');
+            const actionLabel = escapeNotifHtml(n.action_label || 'View ↗');
+            const relTime = escapeNotifHtml(n.relative_time || (n.created_at ? String(n.created_at).substring(0, 16) : ''));
+            const safeTitle = escapeNotifHtml(n.title || 'Notification');
+            const safeMessage = escapeNotifHtml(n.message || '');
+            const safeActionUrl = escapeNotifHtml(n.action_url || '');
 
             html += `
-              <div id="dd-notif-row-${n.id}" class="notif-dropdown-item ${isUnread ? 'is-unread' : ''}" style="display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--ts-border-subtle); background: ${isUnread ? 'rgba(56,189,248,0.06)' : 'transparent'}; border-left: 3px solid ${isUnread ? '#38bdf8' : 'transparent'}; transition: all 0.15s ease; position: relative;">
-                
-                <!-- Icon Badge with Glow -->
+              <div id="dd-notif-row-${nid}" class="notif-dropdown-item ${isUnread ? 'is-unread' : ''}" style="display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--ts-border-subtle); background: ${isUnread ? 'rgba(56,189,248,0.06)' : 'transparent'}; border-left: 3px solid ${isUnread ? '#38bdf8' : 'transparent'}; transition: all 0.15s ease; position: relative;">
                 <div class="notif-icon-box" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--ts-border-subtle); display: flex; align-items: center; justify-content: center; color: ${iconColor}; flex-shrink: 0; margin-top: 2px;">
                   <i data-lucide="${iconName}" style="width: 16px; height: 16px;"></i>
                 </div>
-
-                <!-- Text Content -->
-                <div style="flex: 1; min-width: 0; cursor: pointer;" onclick="clickNotif(${n.id}, '${n.action_url || ''}')">
+                <div style="flex: 1; min-width: 0; cursor: pointer;" data-action-url="${safeActionUrl}" onclick="clickNotif(${nid}, this.getAttribute('data-action-url'))">
                   <div style="display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.2rem; flex-wrap: wrap;">
                     <span class="ts-badge ${badgeClass}" style="font-size: 0.6rem; padding: 0.05rem 0.35rem; font-weight: 700;">${typeLabel}</span>
-                    <strong class="notif-item-title" style="font-size: 0.84rem; font-weight: ${isUnread ? '700' : '600'}; line-height: 1.3;">${n.title}</strong>
+                    <strong class="notif-item-title" style="font-size: 0.84rem; font-weight: ${isUnread ? '700' : '600'}; line-height: 1.3;">${safeTitle}</strong>
                     ${isUnread ? '<span style="width: 6px; height: 6px; border-radius: 50%; background: #ec4899; flex-shrink: 0;"></span>' : ''}
                   </div>
-                  <div class="notif-item-message" style="font-size: 0.78rem; line-height: 1.4; margin-bottom: 0.35rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${n.message}</div>
-                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.68rem; color: #64748b;">
+                  <div class="notif-item-message" style="font-size: 0.78rem; line-height: 1.4; margin-bottom: 0.35rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeMessage}</div>
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.68rem; color: var(--ts-text-muted);">
                     <span>${relTime}</span>
-                    ${n.action_url ? `<span style="color: #38bdf8; font-weight: 600;">${actionLabel}</span>` : ''}
+                    ${safeActionUrl ? `<span style="color: #38bdf8; font-weight: 600;">${actionLabel}</span>` : ''}
                   </div>
                 </div>
-
-                <!-- Quick Action Buttons -->
                 <div style="display: flex; flex-direction: column; gap: 0.25rem; flex-shrink: 0;" onclick="event.stopPropagation();">
-                  <button type="button" onclick="toggleDropdownSingleRead(${n.id})" title="${isUnread ? 'Mark read' : 'Mark unread'}" style="background: rgba(148,163,184,0.08); border: 1px solid var(--ts-border-subtle); border-radius: 4px; padding: 0.2rem; color: ${isUnread ? '#38bdf8' : '#64748b'}; cursor: pointer;">
+                  <button type="button" onclick="toggleDropdownSingleRead(${nid})" title="${isUnread ? 'Mark read' : 'Mark unread'}" style="background: rgba(148,163,184,0.08); border: 1px solid var(--ts-border-subtle); border-radius: 4px; padding: 0.2rem; color: ${isUnread ? '#38bdf8' : 'var(--ts-text-muted)'}; cursor: pointer;">
                     <i data-lucide="${isUnread ? 'check' : 'mail'}" style="width: 12px; height: 12px;"></i>
                   </button>
-                  <button type="button" onclick="dismissDropdownNotif(${n.id})" title="Dismiss" style="background: transparent; border: none; padding: 0.2rem; color: #ef4444; cursor: pointer; opacity: 0.6;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.6'">
+                  <button type="button" onclick="dismissDropdownNotif(${nid})" title="Dismiss" style="background: transparent; border: none; padding: 0.2rem; color: #ef4444; cursor: pointer; opacity: 0.65;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.65'">
                     <i data-lucide="x" style="width: 12px; height: 12px;"></i>
                   </button>
                 </div>
@@ -981,49 +1017,74 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
           });
           container.innerHTML = html;
         }
+      } else {
+        throw new Error((data && data.error) ? data.error : 'Unexpected response format');
       }
     } catch (e) {
       console.error('Load notifs error:', e);
+      container.innerHTML = `
+        <div style="text-align: center; padding: 2.25rem 1.25rem; color: var(--ts-text-muted);">
+          <div style="font-size: 0.86rem; font-weight: 700; color: var(--ts-text-primary); margin-bottom: 0.35rem;">Could not load live notifications</div>
+          <div style="font-size: 0.76rem; margin-bottom: 0.85rem;">${escapeNotifHtml(e.message || 'Connection error')}</div>
+          <div style="display: flex; gap: 0.5rem; justify-content: center;">
+            <button type="button" onclick="loadDropdownNotifs(currentDropdownFilter)" class="ts-btn ts-btn-outline ts-btn-sm">Retry</button>
+            <a href="<?= url('/notifications') ?>" class="ts-btn ts-btn-primary ts-btn-sm">Open Full Center</a>
+          </div>
+        </div>
+      `;
     }
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
   async function toggleDropdownSingleRead(id) {
     try {
-      const baseUrl = typeof getTsApiBase === 'function' ? getTsApiBase() : '<?= url('') ?>';
+      const baseUrl = getNotifApiBase();
       const fd = new FormData();
       fd.append('id', id);
       fd.append('toggle', '1');
-      await fetch(`${baseUrl}/api/v1/notifications/read`, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      await fetch(`${baseUrl}/api/v1/notifications/read`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+      });
       loadDropdownNotifs(currentDropdownFilter);
     } catch (e) {}
   }
 
   async function dismissDropdownNotif(id) {
     try {
-      const baseUrl = typeof getTsApiBase === 'function' ? getTsApiBase() : '<?= url('') ?>';
+      const baseUrl = getNotifApiBase();
       const row = document.getElementById(`dd-notif-row-${id}`);
       if (row) {
         row.style.opacity = '0';
         row.style.transform = 'translateX(10px)';
         setTimeout(() => row.remove(), 150);
       }
-      await fetch(`${baseUrl}/api/v1/notifications/delete/${id}`, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      await fetch(`${baseUrl}/api/v1/notifications/delete/${id}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+      });
       loadDropdownNotifs(currentDropdownFilter);
     } catch (e) {}
   }
 
   async function clickNotif(id, actionUrl) {
     try {
-      const baseUrl = typeof getTsApiBase === 'function' ? getTsApiBase() : '<?= url('') ?>';
+      const baseUrl = getNotifApiBase();
       const fd = new FormData();
       fd.append('id', id);
-      await fetch(`${baseUrl}/api/v1/notifications/read`, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      await fetch(`${baseUrl}/api/v1/notifications/read`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+      });
     } catch (e) {}
 
     if (actionUrl && actionUrl.trim() !== '') {
       let dest = actionUrl.trim();
-      // Auto-heal /tech/ or /techscout.n/ path moved to root domain (https://funwithcoding.free.nf)
       try {
         if (dest.startsWith('http://') || dest.startsWith('https://')) {
           const u = new URL(dest);
@@ -1034,7 +1095,7 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
           if (!p.startsWith('/')) p = '/' + p;
           dest = window.location.origin + p;
         }
-      } catch(e) {
+      } catch (e) {
         dest = window.location.origin + (dest.startsWith('/') ? dest : '/' + dest);
       }
       window.location.href = dest;
@@ -1045,11 +1106,16 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
 
   async function markAllNotifsRead() {
     try {
-      const baseUrl = typeof getTsApiBase === 'function' ? getTsApiBase() : '<?= url('') ?>';
+      const baseUrl = getNotifApiBase();
       const fd = new FormData();
       fd.append('all', '1');
       fd.append('filter', currentDropdownFilter);
-      await fetch(`${baseUrl}/api/v1/notifications/read-all`, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      await fetch(`${baseUrl}/api/v1/notifications/read-all`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+      });
       loadDropdownNotifs(currentDropdownFilter);
     } catch (e) {}
   }

@@ -289,13 +289,18 @@ document.addEventListener('DOMContentLoaded', () => {
           if (data.results && data.results.length > 0) {
             searchResults.innerHTML = data.results.map(item => {
               let pathPrefix = 'article';
-              if (item.content_type === 'ai_tool') pathPrefix = 'tools';
-              else if (item.content_type === 'prompt') pathPrefix = 'prompts';
-              else if (item.content_type === 'gpt_listing') pathPrefix = 'gpts';
-              else if (item.content_type === 'campaign') pathPrefix = 'campaigns';
+              let badgeLabel = 'ARTICLE';
+              let badgeClass = 'ts-badge-cyan';
+              if (item.content_type === 'ai_tool') { pathPrefix = 'tools'; badgeLabel = 'AI TOOL'; }
+              else if (item.content_type === 'prompt') {
+                pathPrefix = 'prompts';
+                if (item.prompt_type === 'image') { badgeLabel = 'IMAGE PROMPT'; badgeClass = 'ts-badge-pink'; }
+                else { badgeLabel = 'TEXT PROMPT'; badgeClass = 'ts-badge-green'; }
+              }
+              else if (item.content_type === 'gpt_listing') { pathPrefix = 'gpts'; badgeLabel = 'CUSTOM GPT'; }
+              else if (item.content_type === 'campaign') { pathPrefix = 'campaigns'; badgeLabel = 'CHALLENGE'; }
 
               const itemUrl = `${baseUrl}/${pathPrefix}/${encodeURIComponent(item.slug)}`;
-              const badgeLabel = item.content_type.replace('_', ' ').toUpperCase();
 
               return `
                 <a href="${itemUrl}" class="search-result-item" style="display: flex; justify-content: space-between; align-items: center; text-decoration: none;">
@@ -303,10 +308,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="font-weight: 600; color: var(--ts-text-primary); font-size: 0.95rem;">${escapeHtml(item.title)}</div>
                     <div style="font-size: 0.8rem; color: var(--ts-text-tertiary); margin-top: 2px;">${escapeHtml(item.summary || '')}</div>
                   </div>
-                  <span class="ts-badge ts-badge-pink" style="font-size: 0.65rem; margin-left: 0.75rem;">${badgeLabel}</span>
+                  <span class="ts-badge ${badgeClass}" style="font-size: 0.65rem; margin-left: 0.75rem; flex-shrink: 0;">${badgeLabel}</span>
                 </a>
               `;
-            }).join('');
+            }).join('') + `<div style="padding: 0.65rem 1rem; border-top: 1px solid var(--ts-border-subtle); text-align: center;"><a href="${baseUrl}/search?q=${encodeURIComponent(query)}" style="font-size: 0.82rem; font-weight: 700; color: var(--ts-primary); text-decoration: none;">View all results for "${escapeHtml(query)}" &rarr;</a></div>`;
           } else {
             searchResults.innerHTML = '<div style="padding: 1.5rem; text-align: center; color: var(--ts-text-tertiary);">No matching results found.</div>';
           }

@@ -475,7 +475,7 @@
               <span class="ts-cs-live-pill">LIVE</span>
             </div>
             <div class="ts-cs-live-meta">
-              <?= number_format((int)($imagePromptCount ?? 0)) ?> visual blueprints for Flux, Midjourney &amp; DALL-E
+              <?= number_format((int)($imagePromptCount ?? 0)) ?> visual image prompts for Flux, Midjourney &amp; DALL-E
             </div>
           </div>
         </a>

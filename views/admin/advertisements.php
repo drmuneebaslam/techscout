@@ -127,15 +127,41 @@
 
 <!-- TAB 1: DISPLAY BANNERS & POPUNDERS -->
 <?php if (($activeTab ?? 'ads') === 'ads'): ?>
+  <?php
+    $activeAdsCnt = count(array_filter($ads ?? [], fn($a) => ($a['status'] ?? '') === 'active'));
+    $totalImpr = array_sum(array_map(fn($a) => (int)($a['impression_count'] ?? 0), $ads ?? []));
+    $totalClicks = array_sum(array_map(fn($a) => (int)($a['click_count'] ?? 0), $ads ?? []));
+    $avgCtr = $totalImpr > 0 ? round(($totalClicks / $totalImpr) * 100, 2) : 0;
+    $totalRevenueAds = array_sum(array_map(fn($a) => (float)($a['cost_usd'] ?? 0), $ads ?? []));
+  ?>
+  <div class="admin-stat-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+    <div class="admin-stat-card" style="border-top: 3px solid #10b981;">
+      <div class="admin-stat-label">Active Placements</div>
+      <div class="admin-stat-val" style="color: #10b981;"><?= number_format($activeAdsCnt) ?> / <?= count($ads ?? []) ?></div>
+    </div>
+    <div class="admin-stat-card" style="border-top: 3px solid #38bdf8;">
+      <div class="admin-stat-label">Total Impressions</div>
+      <div class="admin-stat-val" style="color: #38bdf8;"><?= number_format($totalImpr) ?></div>
+    </div>
+    <div class="admin-stat-card" style="border-top: 3px solid #6366f1;">
+      <div class="admin-stat-label">Total Clicks (Avg CTR)</div>
+      <div class="admin-stat-val" style="color: #818cf8;"><?= number_format($totalClicks) ?> <span style="font-size: 0.82rem;">(<?= $avgCtr ?>%)</span></div>
+    </div>
+    <div class="admin-stat-card" style="border-top: 3px solid #f59e0b;">
+      <div class="admin-stat-label">Contract Value (USD)</div>
+      <div class="admin-stat-val" style="color: #f59e0b;">$<?= number_format($totalRevenueAds, 2) ?></div>
+    </div>
+  </div>
+
   <div class="admin-table-wrap">
     <table class="admin-table">
       <thead>
         <tr>
-          <th>Campaign &amp; Slot</th>
+          <th>Campaign, Creative &amp; Slot</th>
           <th>Target URL</th>
+          <th>Budget</th>
           <th>Impressions</th>
-          <th>Clicks</th>
-          <th>CTR</th>
+          <th>Clicks &amp; CTR</th>
           <th>Status</th>
           <th style="text-align: right;">Actions</th>
         </tr>
@@ -145,26 +171,41 @@
           <?php foreach ($ads as $ad): ?>
             <tr>
               <td>
-                <div style="font-weight: 700; color: var(--admin-text-primary); font-size: 0.95rem;"><?= htmlspecialchars($ad['title']) ?></div>
-                <div style="font-size: 0.75rem; color: #818cf8; margin-top: 0.15rem;"><?= htmlspecialchars($ad['slot_location']) ?></div>
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                  <?php if (!empty($ad['image_url'])): ?>
+                    <img src="<?= htmlspecialchars(image_url($ad['image_url'])) ?>" alt="Creative" style="width: 56px; height: 36px; object-fit: cover; border-radius: 6px; border: 1px solid var(--admin-border-subtle); flex-shrink: 0;">
+                  <?php endif; ?>
+                  <div>
+                    <div style="font-weight: 700; color: var(--admin-text-primary); font-size: 0.94rem;"><?= htmlspecialchars($ad['title']) ?></div>
+                    <div style="font-size: 0.74rem; color: #818cf8; margin-top: 0.15rem; font-family: var(--admin-font-mono);"><?= htmlspecialchars($ad['slot_location']) ?></div>
+                  </div>
+                </div>
               </td>
               <td>
-                <a href="<?= htmlspecialchars($ad['target_url']) ?>" target="_blank" style="color: #38bdf8; font-size: 0.85rem; text-decoration: none;">
+                <a href="<?= htmlspecialchars($ad['target_url']) ?>" target="_blank" style="color: #38bdf8; font-size: 0.84rem; text-decoration: none;">
                   <?= htmlspecialchars(substr($ad['target_url'], 0, 35)) ?>... ↗
                 </a>
               </td>
+              <td style="font-family: var(--admin-font-mono); font-weight: 700; color: #10b981;">
+                $<?= number_format((float)($ad['cost_usd'] ?? 0), 2) ?>
+              </td>
               <td style="font-family: var(--admin-font-mono); color: var(--admin-text-secondary);"><?= number_format((int)$ad['impression_count']) ?></td>
-              <td style="font-family: var(--admin-font-mono); color: var(--admin-text-secondary);"><?= number_format((int)$ad['click_count']) ?></td>
               <td style="font-family: var(--admin-font-mono); color: #38bdf8; font-weight: 700;">
-                <?= $ad['impression_count'] > 0 ? round(($ad['click_count'] / $ad['impression_count']) * 100, 2) : 0 ?>%
+                <?= number_format((int)$ad['click_count']) ?>
+                <span style="font-size: 0.74rem; color: var(--admin-text-secondary);">(<?= $ad['impression_count'] > 0 ? round(($ad['click_count'] / $ad['impression_count']) * 100, 2) : 0 ?>%)</span>
               </td>
               <td>
                 <span class="admin-pill-badge <?= $ad['status'] === 'active' ? 'badge-success' : 'badge-warning' ?>">
                   <?= ucfirst(htmlspecialchars($ad['status'])) ?>
                 </span>
               </td>
-              <td style="text-align: right;">
-                <div style="display: inline-flex; gap: 0.5rem;">
+              <td style="text-align: right; white-space: nowrap;">
+                <div style="display: inline-flex; gap: 0.4rem;">
+                  <form action="<?= url('/admin/advertisements/toggle/' . (int)$ad['id']) ?>" method="POST" style="margin: 0;">
+                    <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" title="<?= $ad['status'] === 'active' ? 'Pause Placement' : 'Activate Placement' ?>">
+                      <?= $ad['status'] === 'active' ? '⏸ Pause' : '▶ Live' ?>
+                    </button>
+                  </form>
                   <button onclick="editAd(<?= htmlspecialchars(json_encode($ad), ENT_QUOTES, 'UTF-8') ?>)" class="admin-btn admin-btn-outline admin-btn-sm">Edit</button>
                   <form action="<?= url('/admin/advertisements/delete/' . $ad['id']) ?>" method="POST" onsubmit="return confirm('Permanently delete this ad campaign?');" style="margin: 0;">
                     <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #ef4444; border-color: rgba(239,68,68,0.3);">Del</button>
@@ -242,7 +283,7 @@
                   <code style="font-size: 0.72rem; color: #38bdf8; background: rgba(56,189,248,0.08); padding: 0.15rem 0.4rem; border-radius: 4px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="<?= htmlspecialchars($sub['crypto_txid']) ?>">
                     <?= htmlspecialchars($sub['crypto_txid']) ?>
                   </code>
-                  <button type="button" onclick="openOnChainInspector(<?= (int)$sub['id'] ?>, '<?= htmlspecialchars(addslashes($coin)) ?>', '<?= htmlspecialchars(addslashes($txid)) ?>', <?= (float)$sub['pricing_amount_usd'] ?>)" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; color: #38bdf8; border-color: rgba(56,189,248,0.3);" title="On-Chain Forensic Verification">
+                  <button type="button" onclick="openOnChainInspector(<?= (int)$sub['id'] ?>, '<?= htmlspecialchars(addslashes($coin)) ?>', '<?= htmlspecialchars(addslashes($txid)) ?>', <?= (float)$sub['pricing_amount_usd'] ?>, 'sponsored')" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; color: #38bdf8; border-color: rgba(56,189,248,0.3);" title="On-Chain Forensic Verification">
                     ⚡ Verify On-Chain
                   </button>
                   <a href="<?= htmlspecialchars($explorerUrl) ?>" target="_blank" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.65rem; padding: 0.1rem 0.35rem; color: #818cf8;" title="View on Blockchain Explorer">
@@ -262,6 +303,7 @@
                 <div style="display: inline-flex; gap: 0.4rem; justify-content: flex-end;">
                   <?php if ($sub['status'] !== 'approved'): ?>
                     <form action="<?= url('/admin/sponsored/approve/' . $sub['id']) ?>" method="POST" style="margin: 0;">
+                      <input type="hidden" name="create_placement" value="1">
                       <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #10b981; border-color: rgba(16,185,129,0.3); font-size: 0.72rem; padding: 0.2rem 0.5rem;" title="Approve &amp; Activate Placement">
                         Approve ✓
                       </button>
@@ -307,7 +349,7 @@
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Default Direct Link Ad URL</label>
             <input type="url" name="ad_direct_link_url" value="<?= htmlspecialchars($platformSettings['ad_direct_link_url'] ?? 'https://omg10.com/4/11737440') ?>" class="admin-input" required>
-            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Triggered when visitors click "Unlock &amp; Copy Blueprint" on single prompts.</span>
+            <span style="font-size: 0.75rem; color: var(--admin-text-secondary);">Triggered when visitors click "Unlock &amp; Copy Prompt" on single prompts.</span>
           </div>
           <div>
             <label style="display: block; font-size: 0.82rem; font-weight: 700; margin-bottom: 0.35rem;">Default Popunder Ad URL</label>
@@ -491,8 +533,11 @@
 <!-- TAB 4: CREATOR TIPS & PAYOUTS LEDGER -->
 <?php else: ?>
   <div class="admin-table-wrap" style="padding: 1.5rem; margin-bottom: 2rem;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
-      <h3 style="font-size: 1.15rem; color: var(--admin-text-primary); margin: 0;">🪙 Incoming Creator Tips Verification Queue</h3>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+      <div>
+        <h3 style="font-size: 1.15rem; color: var(--admin-text-primary); margin: 0 0 0.2rem 0;">🪙 Incoming Creator Tips Verification Queue</h3>
+        <p style="color: var(--admin-text-secondary); font-size: 0.82rem; margin: 0;">Verify tip crypto transaction hashes (TXIDs) live on-chain, inspect confirmations, and approve/credit or reject tips directly.</p>
+      </div>
       <span class="admin-pill-badge badge-cyan"><?= count($authorTips ?? []) ?> Total Tips Logged</span>
     </div>
 
@@ -500,12 +545,11 @@
       <thead>
         <tr>
           <th>Creator Recipient</th>
-          <th>Gross Tip</th>
-          <th>Platform Fee (5%)</th>
-          <th>Net Author Amount</th>
-          <th>TXID &amp; Explorer</th>
+          <th>Amount &amp; Split (5% Fee)</th>
+          <th>Crypto TXID &amp; On-Chain Check</th>
+          <th>Logged At</th>
           <th>Status</th>
-          <th style="text-align: right;">Action</th>
+          <th style="width: 220px; text-align: right;">Review Action</th>
         </tr>
       </thead>
       <tbody>
@@ -515,81 +559,107 @@
               $grossVal = !empty($tip['gross_amount']) ? (float)$tip['gross_amount'] : (float)($tip['amount_usd'] ?? 0);
               $feeVal = !empty($tip['platform_fee']) ? (float)$tip['platform_fee'] : (float)($tip['platform_fee_usd'] ?? round($grossVal * 0.05, 2));
               $netVal = !empty($tip['net_author_amount']) ? (float)$tip['net_author_amount'] : (float)($tip['net_amount_usd'] ?? round($grossVal * 0.95, 2));
-              $currVal = !empty($tip['currency']) ? $tip['currency'] : (str_replace('crypto_', '', strtoupper($tip['payment_method'] ?? 'USDT')));
+              $currVal = strtoupper(trim((string)(!empty($tip['currency']) ? $tip['currency'] : str_replace('crypto_', '', (string)($tip['payment_method'] ?? 'USDT')))));
+              $tipTxid = trim((string)($tip['txid'] ?? $tip['reference_no'] ?? ''));
+              $tipExplorerUrl = '#';
+              if ($currVal === 'BTC') $tipExplorerUrl = 'https://mempool.space/tx/' . urlencode($tipTxid);
+              elseif ($currVal === 'SOL') $tipExplorerUrl = 'https://solscan.io/tx/' . urlencode($tipTxid);
+              elseif ($currVal === 'TRX' || str_starts_with($tipTxid, 'T')) $tipExplorerUrl = 'https://tronscan.org/#/transaction/' . urlencode($tipTxid);
+              else $tipExplorerUrl = 'https://etherscan.io/tx/' . urlencode($tipTxid);
+
               $isCompleted = ($tip['status'] === 'completed' || $tip['status'] === 'verified');
               $isRejected = ($tip['status'] === 'refunded' || $tip['status'] === 'rejected');
-              $isPending = ($tip['status'] === 'pending');
             ?>
             <tr>
               <td>
                 <strong style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></strong>
+                <?php if (!empty($tip['tipper_name'])): ?>
+                  <div style="font-size: 0.74rem; color: var(--admin-text-secondary);">From: <?= htmlspecialchars($tip['tipper_name']) ?></div>
+                <?php endif; ?>
                 <?php if (!empty($tip['article_url'])): ?>
-                  <div style="font-size: 0.75rem; color: var(--admin-text-secondary);">
-                    <a href="<?= htmlspecialchars($tip['article_url']) ?>" target="_blank" style="color: #38bdf8; text-decoration: none;">View Source Blueprint ↗</a>
+                  <div style="font-size: 0.74rem; margin-top: 0.15rem;">
+                    <a href="<?= htmlspecialchars($tip['article_url']) ?>" target="_blank" style="color: #38bdf8; text-decoration: none;">View Source Page ↗</a>
                   </div>
                 <?php endif; ?>
-                <?php if (!empty($tip['tipper_name'])): ?>
-                  <div style="font-size: 0.72rem; color: var(--admin-text-muted);">From: <?= htmlspecialchars($tip['tipper_name']) ?></div>
-                <?php endif; ?>
               </td>
-              <td style="font-family: var(--admin-font-mono); font-weight: 700; color: var(--admin-text-primary);">
-                $<?= number_format($grossVal, 2) ?> <span style="font-size: 0.75rem; color: #818cf8;"><?= htmlspecialchars($currVal) ?></span>
-              </td>
-              <td style="font-family: var(--admin-font-mono); color: #f59e0b;">
-                -$<?= number_format($feeVal, 2) ?>
-              </td>
-              <td style="font-family: var(--admin-font-mono); font-weight: 800; color: #10b981;">
-                +$<?= number_format($netVal, 2) ?>
+              <td style="font-family: var(--admin-font-mono);">
+                <div style="font-weight: 800; color: #10b981; font-size: 0.9rem;">
+                  $<?= number_format($grossVal, 2) ?> <span style="font-size: 0.74rem; color: #818cf8;"><?= htmlspecialchars($currVal) ?></span>
+                </div>
+                <div style="font-size: 0.72rem; color: var(--admin-text-secondary);">
+                  Net: <strong style="color: #10b981;">+$<?= number_format($netVal, 2) ?></strong> &bull; Fee: <span style="color: #f59e0b;">-$<?= number_format($feeVal, 2) ?></span>
+                </div>
               </td>
               <td>
-                <code style="font-size: 0.72rem; color: #38bdf8; background: rgba(56,189,248,0.08); padding: 0.15rem 0.4rem; border-radius: 4px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; display: inline-block;" title="<?= htmlspecialchars($tip['txid'] ?? $tip['reference_no'] ?? 'N/A') ?>">
-                  <?= htmlspecialchars(substr($tip['txid'] ?? $tip['reference_no'] ?? 'N/A', 0, 16)) ?>...
-                </code>
+                <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+                  <code style="font-size: 0.72rem; color: #38bdf8; background: rgba(56,189,248,0.08); padding: 0.15rem 0.4rem; border-radius: 4px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block;" title="<?= htmlspecialchars($tipTxid ?: 'N/A') ?>">
+                    <?= htmlspecialchars($tipTxid ?: 'N/A') ?>
+                  </code>
+                  <button type="button" onclick="openOnChainInspector(<?= (int)$tip['id'] ?>, '<?= htmlspecialchars(addslashes($currVal)) ?>', '<?= htmlspecialchars(addslashes($tipTxid)) ?>', <?= $grossVal ?>, 'tip')" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.45rem; color: #38bdf8; border-color: rgba(56,189,248,0.35);" title="Verify Tip Transaction Live On-Chain">
+                    ⚡ Verify On-Chain
+                  </button>
+                  <?php if ($tipTxid !== ''): ?>
+                    <a href="<?= htmlspecialchars($tipExplorerUrl) ?>" target="_blank" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.66rem; padding: 0.12rem 0.35rem; color: #818cf8;" title="Open in Blockchain Explorer">
+                      ↗
+                    </a>
+                  <?php endif; ?>
+                </div>
+              </td>
+              <td style="font-size: 0.78rem; white-space: nowrap;">
+                <?= !empty($tip['created_at']) ? \App\Core\DateHelper::render($tip['created_at'], 'M j, Y • g:i A', 'datetime') : '-' ?>
               </td>
               <td>
                 <span class="admin-pill-badge <?= $isCompleted ? 'badge-success' : ($isRejected ? 'badge-danger' : 'badge-warning') ?>">
-                  <?= $isCompleted ? 'Completed ✓' : ($isRejected ? 'Refunded / Rejected' : 'Pending Verification') ?>
+                  <?= $isCompleted ? 'Completed ✓' : ($isRejected ? 'Rejected / Refunded' : 'Pending Verification') ?>
                 </span>
               </td>
-              <td style="text-align: right;">
-                <button type="button" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.72rem;" onclick="document.getElementById('tipModal_<?= $tip['id'] ?>').style.display='flex'">
-                  <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 4px;"></i> View Details
-                </button>
-                
+              <td style="text-align: right; white-space: nowrap;">
+                <div style="display: inline-flex; gap: 0.35rem; justify-content: flex-end; flex-wrap: wrap;">
+                  <?php if (!$isCompleted): ?>
+                    <form action="<?= url('/admin/advertisements/tips/verify/' . (int)$tip['id']) ?>" method="POST" style="margin: 0;" onsubmit="return confirm('Verify Tip #<?= (int)$tip['id'] ?> and credit $<?= number_format($netVal, 2) ?> to creator balance?');">
+                      <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #10b981; border-color: rgba(16,185,129,0.35); font-size: 0.72rem; padding: 0.2rem 0.5rem;" title="Approve &amp; Credit Author">
+                        Approve ✓
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                  <?php if (!$isRejected): ?>
+                    <form action="<?= url('/admin/advertisements/tips/reject/' . (int)$tip['id']) ?>" method="POST" style="margin: 0;" onsubmit="return confirm('Reject / mark Tip #<?= (int)$tip['id'] ?> as unverified?');">
+                      <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #ef4444; border-color: rgba(239,68,68,0.35); font-size: 0.72rem; padding: 0.2rem 0.5rem;" title="Reject Tip">
+                        Reject ✗
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                  <button type="button" class="admin-btn admin-btn-outline admin-btn-sm" style="font-size: 0.72rem; padding: 0.2rem 0.45rem;" onclick="document.getElementById('tipModal_<?= (int)$tip['id'] ?>').style.display='flex'" title="View Full Tip Details">
+                    👁️
+                  </button>
+                </div>
+
                 <!-- Tip Details Modal -->
-                <div id="tipModal_<?= $tip['id'] ?>" class="admin-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 10000; align-items: center; justify-content: center;">
-                  <div class="admin-modal-content" style="background: var(--admin-bg-elevated); border: 1px solid var(--admin-border-color); border-radius: 12px; width: 100%; max-width: 600px; padding: 2rem; position: relative;">
-                    <button type="button" onclick="this.closest('.admin-modal').style.display='none'" style="position: absolute; top: 1rem; right: 1rem; background: transparent; border: none; color: var(--admin-text-secondary); cursor: pointer;"><i data-lucide="x"></i></button>
-                    
-                    <h3 style="margin-top: 0; margin-bottom: 1.5rem; color: var(--admin-text-primary); font-size: 1.25rem;">Tip Transaction Details #<?= $tip['id'] ?></h3>
-                    
-                    <div style="background: rgba(0,0,0,0.2); padding: 1.5rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: 0.9rem; color: var(--admin-text-secondary);">
-                      <div style="margin-bottom: 0.75rem;"><strong>Recipient Author:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></span></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>Sender Name:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['tipper_name'] ?? 'Anonymous') ?></span></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>Gross Amount:</strong> <span style="color: #38bdf8; font-weight: bold;">$<?= number_format($grossVal, 2) ?> <?= htmlspecialchars($currVal) ?></span></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>Platform Fee:</strong> <span style="color: #f59e0b;">-$<?= number_format($feeVal, 2) ?></span></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>Net to Author:</strong> <span style="color: #10b981; font-weight: bold;">+$<?= number_format($netVal, 2) ?></span></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>TXID / Ref:</strong> <code style="color: #818cf8;"><?= htmlspecialchars($tip['txid'] ?? $tip['reference_no'] ?? 'N/A') ?></code></div>
-                      <div style="margin-bottom: 0.75rem;"><strong>Status:</strong> <strong style="color: <?= $isCompleted ? '#10b981' : ($isRejected ? '#ef4444' : '#f59e0b') ?>;"><?= strtoupper($tip['status']) ?></strong></div>
-                      <?php if (!empty($tip['created_at'])): ?>
-                        <div><strong>Logged At:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['created_at']) ?></span></div>
-                      <?php endif; ?>
+                <div id="tipModal_<?= (int)$tip['id'] ?>" class="admin-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 10000; align-items: center; justify-content: center; text-align: left;" onclick="if(event.target === this) this.style.display='none'">
+                  <div class="admin-modal-content" style="background: var(--admin-card-bg); border: 1px solid var(--admin-border-subtle); border-radius: 12px; width: 100%; max-width: 580px; padding: 1.75rem; position: relative;">
+                    <button type="button" onclick="this.closest('.admin-modal').style.display='none'" style="position: absolute; top: 1rem; right: 1rem; background: transparent; border: none; color: var(--admin-text-secondary); cursor: pointer; font-size: 1.25rem;">&times;</button>
+                    <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--admin-text-primary); font-size: 1.2rem;">Creator Tip Transaction #<?= (int)$tip['id'] ?></h3>
+                    <div style="background: var(--admin-bg-surface); padding: 1.15rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.88rem; color: var(--admin-text-secondary); border: 1px solid var(--admin-border-subtle);">
+                      <div style="margin-bottom: 0.55rem;"><strong>Recipient Author:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['author_name'] ?? $tip['author_username'] ?? 'Author') ?></span></div>
+                      <div style="margin-bottom: 0.55rem;"><strong>Sender:</strong> <span style="color: var(--admin-text-primary);"><?= htmlspecialchars($tip['tipper_name'] ?? 'Anonymous') ?></span></div>
+                      <div style="margin-bottom: 0.55rem;"><strong>Gross Amount:</strong> <span style="color: #38bdf8; font-weight: 700;">$<?= number_format($grossVal, 2) ?> <?= htmlspecialchars($currVal) ?></span></div>
+                      <div style="margin-bottom: 0.55rem;"><strong>Platform Fee:</strong> <span style="color: #f59e0b;">-$<?= number_format($feeVal, 2) ?></span></div>
+                      <div style="margin-bottom: 0.55rem;"><strong>Net to Author:</strong> <span style="color: #10b981; font-weight: 700;">+$<?= number_format($netVal, 2) ?></span></div>
+                      <div style="margin-bottom: 0.55rem; word-break: break-all;"><strong>TXID / Ref:</strong> <code style="color: #818cf8;"><?= htmlspecialchars($tipTxid ?: 'N/A') ?></code></div>
+                      <div><strong>Status:</strong> <strong style="color: <?= $isCompleted ? '#10b981' : ($isRejected ? '#ef4444' : '#f59e0b') ?>;"><?= strtoupper($tip['status']) ?></strong></div>
                     </div>
-                    
-                    <div style="flex-wrap: wrap; align-items: center; display: flex; gap: 1rem; justify-content: flex-end; border-top: 1px solid var(--admin-border-color); padding-top: 1.5rem;">
+                    <div style="display: flex; gap: 0.65rem; justify-content: flex-end; flex-wrap: wrap;">
+                      <button type="button" onclick="this.closest('.admin-modal').style.display='none'; openOnChainInspector(<?= (int)$tip['id'] ?>, '<?= htmlspecialchars(addslashes($currVal)) ?>', '<?= htmlspecialchars(addslashes($tipTxid)) ?>', <?= $grossVal ?>, 'tip');" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #38bdf8;">
+                        ⚡ Verify On-Chain
+                      </button>
                       <?php if (!$isCompleted): ?>
-                        <form action="<?= url('/admin/advertisements/tips/verify/' . $tip['id']) ?>" method="POST" style="margin: 0;">
-                          <button type="submit" class="admin-btn" style="background: rgba(16,185,129,0.15); color: #10b981; border: 1px solid rgba(16,185,129,0.4); padding: 0.6rem 1.25rem;">
-                            <i data-lucide="check-circle" style="width: 16px; height: 16px; margin-right: 6px;"></i> Verify & Credit Author
-                          </button>
+                        <form action="<?= url('/admin/advertisements/tips/verify/' . (int)$tip['id']) ?>" method="POST" style="margin: 0;">
+                          <button type="submit" class="admin-btn admin-btn-primary admin-btn-sm" style="background: #10b981; border-color: #10b981;">✓ Approve &amp; Credit Author</button>
                         </form>
                       <?php endif; ?>
-                      
                       <?php if (!$isRejected): ?>
-                        <form action="<?= url('/admin/advertisements/tips/reject/' . $tip['id']) ?>" method="POST" style="margin: 0;" onsubmit="return confirm('Are you sure you want to reject this tip?');">
-                          <button type="submit" class="admin-btn admin-btn-outline" style="color: #ef4444; border-color: rgba(239,68,68,0.3); padding: 0.6rem 1.25rem;">
-                            <i data-lucide="x-circle" style="width: 16px; height: 16px; margin-right: 6px;"></i> Reject / Refund
-                          </button>
+                        <form action="<?= url('/admin/advertisements/tips/reject/' . (int)$tip['id']) ?>" method="POST" style="margin: 0;" onsubmit="return confirm('Reject this tip?');">
+                          <button type="submit" class="admin-btn admin-btn-outline admin-btn-sm" style="color: #ef4444; border-color: rgba(239,68,68,0.35);">✗ Reject / Refund</button>
                         </form>
                       <?php endif; ?>
                     </div>
@@ -599,7 +669,7 @@
             </tr>
           <?php endforeach; ?>
         <?php else: ?>
-          <tr><td colspan="7" style="text-align: center; padding: 2.5rem; color: var(--admin-text-secondary);">No creator tips logged yet.</td></tr>
+          <tr><td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--admin-text-secondary);">No creator tips logged yet.</td></tr>
         <?php endif; ?>
       </tbody>
     </table>
@@ -746,11 +816,12 @@
       <div style="flex-wrap: wrap; align-items: center; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border-top: 1px solid var(--admin-border-main); padding-top: 1.25rem;">
         <button type="button" onclick="closeOnChainInspector()" class="admin-btn admin-btn-outline">Close</button>
         <div style="flex-wrap: wrap; align-items: center; display: flex; gap: 0.5rem;">
-          <form id="inspectorRejectForm" method="POST" action="" onsubmit="return confirm('Reject this sponsored submission and invalidate payment?');" style="margin: 0;">
-            <button type="submit" class="admin-btn admin-btn-outline" style="color: #ef4444; border-color: rgba(239,68,68,0.3);">Reject Payment</button>
+          <form id="inspectorRejectForm" method="POST" action="" onsubmit="return confirm('Reject this transaction and mark as unverified?');" style="margin: 0;">
+            <button type="submit" id="inspectorRejectBtn" class="admin-btn admin-btn-outline" style="color: #ef4444; border-color: rgba(239,68,68,0.3);">Reject Payment</button>
           </form>
-          <form id="inspectorApproveForm" method="POST" action="" onsubmit="return confirm('Confirm and approve this placement now?');" style="margin: 0;">
-            <button type="submit" class="admin-btn admin-btn-primary" style="background: #10b981; border-color: #10b981;">Approve Placement ✓</button>
+          <form id="inspectorApproveForm" method="POST" action="" onsubmit="return confirm('Confirm and approve this transaction now?');" style="margin: 0;">
+            <input type="hidden" name="create_placement" value="1">
+            <button type="submit" id="inspectorApproveBtn" class="admin-btn admin-btn-primary" style="background: #10b981; border-color: #10b981;">Approve &amp; Activate ✓</button>
           </form>
         </div>
       </div>
@@ -837,18 +908,33 @@ function openProcessPayoutModal(id, amount, wallet) {
   document.getElementById('processPayoutModal').style.display = 'flex';
 }
 
-// Forensic On-Chain Transaction Inspector
-async function openOnChainInspector(subId, coin, txid, amountUsd) {
+// Forensic On-Chain Transaction Inspector (Supports both Sponsored Submissions & Creator Tips)
+async function openOnChainInspector(subId, coin, txid, amountUsd, entityType) {
+  const kind = (entityType === 'tip') ? 'tip' : 'sponsored';
   const modal = document.getElementById('onChainInspectorModal');
   modal.style.display = 'flex';
-  document.getElementById('inspector_sub_id').innerText = '#' + subId;
+  document.getElementById('inspector_sub_id').innerText = (kind === 'tip' ? 'Tip #' : 'Sponsored #') + subId;
   document.getElementById('inspector_coin').innerText = coin;
-  document.getElementById('inspector_amount').innerText = '$' + parseFloat(amountUsd).toFixed(2) + ' USD';
-  document.getElementById('inspector_txid').innerText = txid;
-  document.getElementById('inspector_txid').title = txid;
+  document.getElementById('inspector_amount').innerText = '$' + parseFloat(amountUsd || 0).toFixed(2) + ' USD';
+  document.getElementById('inspector_txid').innerText = txid || 'N/A';
+  document.getElementById('inspector_txid').title = txid || 'N/A';
 
-  document.getElementById('inspectorApproveForm').action = '<?= url('/admin/advertisements/submissions/approve/') ?>' + subId;
-  document.getElementById('inspectorRejectForm').action = '<?= url('/admin/advertisements/submissions/reject/') ?>' + subId;
+  const approveForm = document.getElementById('inspectorApproveForm');
+  const rejectForm = document.getElementById('inspectorRejectForm');
+  const approveBtn = document.getElementById('inspectorApproveBtn');
+  const rejectBtn = document.getElementById('inspectorRejectBtn');
+
+  if (kind === 'tip') {
+    approveForm.action = '<?= url('/admin/advertisements/tips/verify/') ?>' + subId;
+    rejectForm.action = '<?= url('/admin/advertisements/tips/reject/') ?>' + subId;
+    if (approveBtn) approveBtn.innerText = 'Verify & Credit Author ✓';
+    if (rejectBtn) rejectBtn.innerText = 'Reject / Refund Tip';
+  } else {
+    approveForm.action = '<?= url('/admin/sponsored/approve/') ?>' + subId;
+    rejectForm.action = '<?= url('/admin/sponsored/reject/') ?>' + subId;
+    if (approveBtn) approveBtn.innerText = 'Approve Placement ✓';
+    if (rejectBtn) rejectBtn.innerText = 'Reject Submission';
+  }
 
   const loading = document.getElementById('inspector_loading');
   const content = document.getElementById('inspector_content');
@@ -858,10 +944,16 @@ async function openOnChainInspector(subId, coin, txid, amountUsd) {
   try {
     const formData = new FormData();
     formData.append('id', subId);
+    formData.append('entity_type', kind);
 
-    const res = await fetch('<?= url('/admin/advertisements/verify-txid') ?>', {
+    const endpoint = (kind === 'tip')
+      ? '<?= url('/admin/advertisements/tips/verify-txid') ?>'
+      : '<?= url('/admin/advertisements/verify-txid') ?>';
+
+    const res = await fetch(endpoint, {
       method: 'POST',
-      body: formData
+      body: formData,
+      credentials: 'same-origin'
     });
     const data = await res.json();
 

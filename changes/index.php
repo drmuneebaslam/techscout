@@ -487,12 +487,16 @@ $router->post('/admin/advertisements/toggle/{id}', [AdminController::class, 'tog
 $router->post('/admin/advertisements/settings', [AdminController::class, 'saveAdSettings'], ['admin']);
 $router->post('/admin/advertisements/pricing-settings', [AdminController::class, 'savePricingSettings'], ['admin']);
 $router->post('/admin/advertisements/verify-txid', [AdminController::class, 'verifySubmissionTxidOnChain'], ['admin']);
+$router->post('/admin/advertisements/tips/verify-txid', [AdminController::class, 'verifySubmissionTxidOnChain'], ['admin']);
 $router->post('/admin/advertisements/upload-image', [AdminController::class, 'uploadAdImage'], ['admin']);
 $router->post('/admin/advertisements/tips/verify/{id}', [AdminController::class, 'verifyAuthorTip'], ['admin']);
+$router->post('/admin/advertisements/tips/approve/{id}', [AdminController::class, 'verifyAuthorTip'], ['admin']);
 $router->post('/admin/advertisements/tips/reject/{id}', [AdminController::class, 'rejectAuthorTip'], ['admin']);
 $router->post('/admin/advertisements/payouts/process/{id}', [AdminController::class, 'processAuthorTipPayout'], ['admin']);
 $router->post('/admin/sponsored/approve/{id}', [AdminController::class, 'approveSponsoredSubmission'], ['admin']);
 $router->post('/admin/sponsored/reject/{id}', [AdminController::class, 'rejectSponsoredSubmission'], ['admin']);
+$router->post('/admin/advertisements/submissions/approve/{id}', [AdminController::class, 'approveSponsoredSubmission'], ['admin']);
+$router->post('/admin/advertisements/submissions/reject/{id}', [AdminController::class, 'rejectSponsoredSubmission'], ['admin']);
 
 // Ad Banner Manager & Sponsored Placements
 $router->get('/admin/ad-manager', [AdminController::class, 'adManager'], ['admin']);

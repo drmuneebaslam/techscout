@@ -181,7 +181,7 @@
                   <?= htmlspecialchars($rel['summary']) ?>
                 </p>
                 <div style="display: flex; gap: 0.5rem;">
-                  <a href="<?= url('/gpts/' . $rel['slug']) ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="flex: 1;">View Blueprint</a>
+                  <a href="<?= url('/gpts/' . $rel['slug']) ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="flex: 1;">View Custom GPT</a>
                   <?php if (!empty($rel['openai_url'])): ?>
                     <a href="<?= url('/go/' . $rel['slug']) ?>" target="_blank" class="ts-btn ts-btn-accent ts-btn-sm"><i data-lucide="external-link" style="width: 14px;"></i></a>
                   <?php endif; ?>

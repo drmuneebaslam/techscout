@@ -111,7 +111,7 @@ $tipWallets = [
       <i data-lucide="bot" style="width: 14px;"></i> Custom GPTs (<?= count($gpts) ?>)
     </button>
     <button onclick="switchAuthorTab('prompts')" id="tab-btn-prompts" class="ts-btn ts-btn-sm <?= $activeTab === 'prompts' ? 'ts-btn-primary' : 'ts-btn-outline' ?>" style="border-radius: 9999px;">
-      <i data-lucide="terminal" style="width: 14px;"></i> Prompt Blueprints (<?= count($prompts) ?>)
+      <i data-lucide="terminal" style="width: 14px;"></i> Prompts (<?= count($prompts) ?>)
     </button>
     <button onclick="switchAuthorTab('tools')" id="tab-btn-tools" class="ts-btn ts-btn-sm <?= $activeTab === 'tools' ? 'ts-btn-primary' : 'ts-btn-outline' ?>" style="border-radius: 9999px;">
       <i data-lucide="radar" style="width: 14px;"></i> AI Tools (<?= count($tools) ?>)
@@ -175,7 +175,7 @@ $tipWallets = [
               <?= htmlspecialchars($gpt['summary']) ?>
             </p>
             <a href="<?= url('/gpts/' . $gpt['slug']) ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="width: 100%;">
-              View Blueprint & Specs →
+              View Custom GPT & Specs →
             </a>
           </div>
         <?php endforeach; ?>
@@ -211,7 +211,7 @@ $tipWallets = [
       </div>
     <?php else: ?>
       <div class="ts-card" style="text-align: center; padding: 3rem; color: #64748b;">
-        No prompt blueprints published yet.
+        No prompts published yet.
       </div>
     <?php endif; ?>
   </div>

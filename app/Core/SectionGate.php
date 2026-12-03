@@ -16,7 +16,7 @@ class SectionGate {
                 'title' => 'AI Prompt Library',
                 'short_label' => 'Prompts',
                 'tagline' => 'Text Prompts & Visual Image Prompts',
-                'description' => 'Battle-tested LLM system prompts, code blueprints, and curated Midjourney, Flux.1, and DALL-E visual prompts.',
+                'description' => 'Battle-tested LLM system prompts, text prompts, and curated Midjourney, Flux.1, and DALL-E image prompts.',
                 'icon' => 'terminal',
                 'accent' => '#10b981',
                 'preview_url' => '/prompts',
@@ -90,25 +90,25 @@ class SectionGate {
             ],
             'enable_categories' => [
                 'flag_key' => 'enable_categories',
-                'title' => 'Global Categories & Topic Explorer',
+                'title' => 'Categories & Topic Explorer',
                 'short_label' => 'Categories',
-                'tagline' => 'Platform-Wide Taxonomy Browser',
-                'description' => 'Cross-module category subscriptions and topic feeds are launching soon. Prompt categories remain fully active inside Prompts!',
+                'tagline' => 'Scoped Taxonomy Browser for Active Modules',
+                'description' => 'Browse categories and subcategories scoped automatically to currently active platform sections.',
                 'icon' => 'layers',
                 'accent' => '#14b8a6',
                 'preview_url' => '/categories',
-                'default_enabled' => false,
+                'default_enabled' => true,
             ],
             'enable_search' => [
                 'flag_key' => 'enable_search',
-                'title' => 'Global Multi-Module Search',
+                'title' => 'Platform Search',
                 'short_label' => 'Search',
-                'tagline' => 'Cross-Platform Instant Discovery',
-                'description' => 'Unified cross-section search is launching soon. You can search all Text & Image Prompts directly inside the Prompt Library.',
+                'tagline' => 'Instant Discovery Across Active Sections',
+                'description' => 'Search across all currently active platform modules and prompt collections.',
                 'icon' => 'search',
                 'accent' => '#0ea5e9',
                 'preview_url' => '/search',
-                'default_enabled' => false,
+                'default_enabled' => true,
             ],
             'enable_authors_public' => [
                 'flag_key' => 'enable_authors_public',
@@ -153,6 +153,27 @@ class SectionGate {
         $sections = self::getPublicSections();
         $default = $sections[$flagKey]['default_enabled'] ?? false;
         return FeatureFlag::isEnabled($flagKey, $default);
+    }
+
+    /**
+     * Return the list of `contents.content_type` values corresponding to currently enabled public sections.
+     */
+    public static function getEnabledContentTypes(): array {
+        $map = [
+            'enable_prompts'    => 'prompt',
+            'enable_articles'   => 'article',
+            'enable_ai_tools'   => 'ai_tool',
+            'enable_gpts'       => 'gpt_listing',
+            'enable_challenges' => 'campaign',
+            'enable_jobs'       => 'job',
+        ];
+        $enabled = [];
+        foreach ($map as $flagKey => $contentType) {
+            if (self::isSectionEnabled($flagKey)) {
+                $enabled[] = $contentType;
+            }
+        }
+        return $enabled;
     }
 
     /**
@@ -334,6 +355,12 @@ class SectionGate {
 
             if ($isEnabled && !$forcePreview) {
                 return;
+            }
+
+            // While Home Hub (`enable_home`) is disabled, route `/` directly to AI Image Prompts
+            // until `enable_home` itself is explicitly enabled (unless admin requests coming soon preview).
+            if ($section['flag_key'] === 'enable_home' && !$isEnabled && !$forcePreview && self::isSectionEnabled('enable_prompts')) {
+                Response::redirect(url('/prompts/images'));
             }
 
             // Load custom Coming Soon messaging from site_settings

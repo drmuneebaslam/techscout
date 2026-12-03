@@ -610,16 +610,19 @@ class ApiController {
         ]);
     }
 
-    // Instant Autocomplete Search API
+    // Instant Autocomplete Search API (scoped to enabled public sections)
     public function instantSearch(Request $request): void {
         $q = trim((string)$request->query('q', ''));
         if (strlen($q) < 2) {
             Response::json(['results' => []]);
+            return;
         }
 
-        $results = Content::search($q, 'all', 8);
+        $enabledTypes = \App\Core\SectionGate::getEnabledContentTypes();
+        $results = !empty($enabledTypes) ? Content::search($q, 'all', 8, $enabledTypes) : [];
         Response::json([
             'query' => $q,
+            'enabled_types' => $enabledTypes,
             'results' => $results
         ]);
     }
@@ -951,31 +954,50 @@ class ApiController {
     // IN-APP NOTIFICATIONS GATEWAY (PAGINATED & INTERACTIVE)
     // ------------------------------------------------------------------------
     public function getNotifications(Request $request): void {
-        $user = Auth::user();
-        if (!$user) {
-            Response::json(['unread_count' => 0, 'notifications' => [], 'total' => 0, 'totalPages' => 1]);
-            return;
+        try {
+            $user = Auth::user();
+            if (!$user) {
+                Response::json([
+                    'success' => true,
+                    'authenticated' => false,
+                    'unread_count' => 0,
+                    'notifications' => [],
+                    'total' => 0,
+                    'total_pages' => 1,
+                    'counts' => ['all' => 0, 'unread' => 0, 'replies' => 0, 'system' => 0, 'rewards' => 0]
+                ]);
+                return;
+            }
+
+            $userId = (int)$user['id'];
+            $filter = (string)$request->query('filter', 'all');
+            $search = trim((string)$request->query('search', ''));
+            $page = max(1, (int)$request->query('page', 1));
+            $perPage = max(1, min(250, (int)$request->query('per_page', 20)));
+
+            $paginated = \App\Core\NotificationHelper::getPaginated($userId, $page, $perPage, $filter !== 'all' ? $filter : null, !empty($search) ? $search : null);
+            $counts = \App\Core\NotificationHelper::getCountsByFilter($userId);
+
+            Response::json([
+                'success' => true,
+                'authenticated' => true,
+                'unread_count' => $paginated['unreadCount'],
+                'notifications' => $paginated['items'],
+                'total' => $paginated['total'],
+                'page' => $paginated['page'],
+                'per_page' => $paginated['perPage'],
+                'total_pages' => $paginated['totalPages'],
+                'counts' => $counts
+            ]);
+        } catch (\Throwable $e) {
+            Response::json([
+                'success' => false,
+                'error' => 'Unable to load notifications right now.',
+                'unread_count' => 0,
+                'notifications' => [],
+                'total' => 0
+            ], 500);
         }
-
-        $userId = (int)$user['id'];
-        $filter = (string)$request->query('filter', 'all');
-        $search = trim((string)$request->query('search', ''));
-        $page = max(1, (int)$request->query('page', 1));
-        $perPage = max(1, min(250, (int)$request->query('per_page', 20)));
-
-        $paginated = \App\Core\NotificationHelper::getPaginated($userId, $page, $perPage, $filter !== 'all' ? $filter : null, !empty($search) ? $search : null);
-        $counts = \App\Core\NotificationHelper::getCountsByFilter($userId);
-
-        Response::json([
-            'success' => true,
-            'unread_count' => $paginated['unreadCount'],
-            'notifications' => $paginated['items'],
-            'total' => $paginated['total'],
-            'page' => $paginated['page'],
-            'per_page' => $paginated['perPage'],
-            'total_pages' => $paginated['totalPages'],
-            'counts' => $counts
-        ]);
     }
 
     public function markNotificationRead(Request $request): void {
@@ -2218,7 +2240,7 @@ class ApiController {
             @exec("sudo deploy 2>&1", $output, $returnCode);
 
             // Priority 2: Full path sudo /usr/local/bin/deploy
-            if ($returnCode !== 0 || empty($output)) {
+            if ($returnCode !== 0 || empty($output) || str_contains(implode(' ', $output), 'sudo:')) {
                 $out2 = [];
                 @exec("sudo /usr/local/bin/deploy 2>&1", $out2, $rc2);
                 if (!empty($out2)) {
@@ -2228,11 +2250,11 @@ class ApiController {
             }
 
             // Priority 3: Fallback to deploy & migration script
-            if ($returnCode !== 0 || empty($output)) {
+            if ($returnCode !== 0 || empty($output) || str_contains(implode(' ', $output), 'sudo:')) {
                 $deployScript = "{$root}/scripts/ec2_deploy_and_migrate.sh";
                 if (file_exists($deployScript)) {
                     $out3 = [];
-                    @exec("sudo -n bash \"{$deployScript}\" 2>&1", $out3, $rc3);
+                    @exec("sudo -n \"{$deployScript}\" 2>&1", $out3, $rc3);
                     if (!empty($out3)) {
                         $output = $out3;
                         $returnCode = $rc3;
@@ -2241,7 +2263,7 @@ class ApiController {
             }
 
             // Priority 4: Direct git pull with shared permissions
-            if ($returnCode !== 0 || empty($output)) {
+            if ($returnCode !== 0 || empty($output) || str_contains(implode(' ', $output), 'sudo:')) {
                 @exec("git config --global --add safe.directory \"{$root}\" 2>&1");
                 @exec("sudo -n chmod -R 777 \"{$root}/.git\" 2>/dev/null; sudo -n chown -R www-data:www-data \"{$root}\" 2>/dev/null");
                 exec("cd \"{$root}\" && git -c core.sharedRepository=all pull origin main 2>&1", $output, $returnCode);

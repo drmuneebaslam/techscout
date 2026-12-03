@@ -134,7 +134,7 @@
           </p>
           <div style="display: flex; gap: 0.5rem;">
             <a href="<?= url('/gpts/' . $gpt['slug']) ?>" class="ts-btn ts-btn-outline ts-btn-sm" style="flex: 1;">
-              View Details & Blueprint
+              View Custom GPT Details
             </a>
             <?php if (!empty($gpt['openai_url'])): ?>
               <a href="<?= url('/go/' . $gpt['slug']) ?>" target="_blank" class="ts-btn ts-btn-accent ts-btn-sm" title="Launch GPT in OpenAI">

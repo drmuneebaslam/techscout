@@ -36,6 +36,7 @@ require_once "app/Core/Config.php";
 require_once "app/Core/Database.php";
 
 $pdo = \App\Core\Database::getConnection();
+$pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
 
 // Ensure migrations tracking table exists
 $pdo->exec("CREATE TABLE IF NOT EXISTS `migrations` (
@@ -65,7 +66,11 @@ foreach ($migrationFiles as $mf) {
             $sClean = trim(preg_replace("/^\s*--[^\n]*/m", "", $s));
             if (!empty($sClean)) {
                 try {
-                    $pdo->exec($sClean);
+                    $st = $pdo->query($sClean);
+                    if ($st instanceof PDOStatement) {
+                        $st->fetchAll();
+                        $st->closeCursor();
+                    }
                 } catch (\Throwable $e) {
                     $errMsg = $e->getMessage();
                     if (!str_contains($errMsg, "already exists") && !str_contains($errMsg, "Duplicate")) {

@@ -3428,15 +3428,45 @@ class AdminController {
 
     public function approveSponsoredSubmission(Request $request, array $params): void {
         $id = (int)($params['id'] ?? 0);
+        $sub = Database::fetch("SELECT * FROM sponsored_submissions WHERE id = ?", [$id]);
+        if (!$sub) {
+            Session::flash('error', "Sponsored submission #{$id} not found.");
+            Response::redirect('/admin/advertisements?tab=sponsored');
+            return;
+        }
         Database::execute("UPDATE sponsored_submissions SET status = 'approved', updated_at = NOW() WHERE id = ?", [$id]);
-        Session::flash('success', 'Sponsored placement approved and activated.');
+
+        // Optionally activate a live sponsored placement slot in advertisements if requested and not yet created
+        if ($request->post('create_placement') === '1' && !empty($sub['title']) && !empty($sub['target_url'])) {
+            try {
+                $slot = ($sub['type'] ?? 'tool') === 'post' ? 'article_inline' : 'category_featured';
+                $days = max(7, (int)($sub['duration_days'] ?? 30));
+                $existingAd = Database::fetch("SELECT id FROM advertisements WHERE title = ? AND target_url = ? LIMIT 1", [$sub['title'], $sub['target_url']]);
+                if (!$existingAd) {
+                    Database::execute(
+                        "INSERT INTO advertisements (advertiser_user_id, slot_location, title, image_url, target_url, start_date, end_date, cost_usd, status) VALUES (?, ?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL {$days} DAY), ?, 'active')",
+                        [(int)(Auth::id() ?? 1), $slot, $sub['title'], $sub['logo_url'] ?? ($sub['image_url'] ?? ''), $sub['target_url'], (float)($sub['pricing_amount_usd'] ?? 0)]
+                    );
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        AuditLog::log('admin.sponsored_approved', 'sponsored_submissions', $id, ['title' => $sub['title'] ?? '']);
+        Session::flash('success', "Sponsored submission #{$id} approved and activated.");
         Response::redirect('/admin/advertisements?tab=sponsored');
     }
 
     public function rejectSponsoredSubmission(Request $request, array $params): void {
         $id = (int)($params['id'] ?? 0);
+        $sub = Database::fetch("SELECT * FROM sponsored_submissions WHERE id = ?", [$id]);
+        if (!$sub) {
+            Session::flash('error', "Sponsored submission #{$id} not found.");
+            Response::redirect('/admin/advertisements?tab=sponsored');
+            return;
+        }
         Database::execute("UPDATE sponsored_submissions SET status = 'rejected', updated_at = NOW() WHERE id = ?", [$id]);
-        Session::flash('success', 'Sponsored submission marked as rejected.');
+        AuditLog::log('admin.sponsored_rejected', 'sponsored_submissions', $id, ['title' => $sub['title'] ?? '']);
+        Session::flash('success', "Sponsored submission #{$id} marked as rejected.");
         Response::redirect('/admin/advertisements?tab=sponsored');
     }
 
@@ -3471,7 +3501,35 @@ class AdminController {
     }
 
     public function verifySubmissionTxidOnChain(Request $request): void {
-        $id = (int)$request->post('id');
+        $id = (int)$request->post('id', 0);
+        $entityType = strtolower(trim((string)$request->post('entity_type', 'sponsored')));
+
+        if ($entityType === 'tip' || str_contains($request->getPath(), '/tips/verify-txid')) {
+            $tip = Database::fetch("SELECT t.*, a.display_name as author_name FROM author_tips t LEFT JOIN authors a ON t.author_id = a.id WHERE t.id = ?", [$id]);
+            if (!$tip) {
+                Response::json(['success' => false, 'message' => "Creator tip #{$id} not found."], 404);
+                return;
+            }
+            $coin = strtoupper(trim((string)(!empty($tip['currency']) ? $tip['currency'] : str_replace('crypto_', '', (string)($tip['payment_method'] ?? 'USDT')))));
+            $txid = trim((string)($tip['txid'] ?? $tip['reference_no'] ?? ''));
+            $grossUsd = !empty($tip['gross_amount']) ? (float)$tip['gross_amount'] : (float)($tip['amount_usd'] ?? 0);
+            $res = \App\Core\TransactionVerifier::verify($coin, $txid, $grossUsd);
+
+            Response::json([
+                'success' => true,
+                'entity_type' => 'tip',
+                'submission' => [
+                    'id' => (int)$tip['id'],
+                    'title' => 'Creator Tip to ' . ($tip['author_name'] ?? ('Author #' . ($tip['author_id'] ?? ''))),
+                    'amount_usd' => $grossUsd,
+                    'coin' => $coin,
+                    'status' => $tip['status'] ?? 'pending'
+                ],
+                'verification' => $res
+            ]);
+            return;
+        }
+
         $sub = Database::fetch("SELECT * FROM sponsored_submissions WHERE id = ?", [$id]);
         if (!$sub) {
             Response::json(['success' => false, 'message' => 'Sponsored submission not found.'], 404);
@@ -3484,8 +3542,9 @@ class AdminController {
 
         Response::json([
             'success' => true,
+            'entity_type' => 'sponsored',
             'submission' => [
-                'id' => $sub['id'],
+                'id' => (int)$sub['id'],
                 'title' => $sub['title'],
                 'amount_usd' => $sub['pricing_amount_usd'],
                 'coin' => $coin,
@@ -4041,9 +4100,9 @@ class AdminController {
                     \App\Core\NotificationHelper::dispatch(
                         (int)$targetUserId,
                         'contact_reply',
-                        'Staff Replied to Your Inquiry 💬',
-                        "Our team replied to '{$msg['subject']}': " . mb_strimwidth($replyText, 0, 90, '...'),
-                        '/inbox'
+                        'Staff Replied to Your Inquiry: ' . mb_strimwidth((string)$msg['subject'], 0, 60, '...'),
+                        "Reply to Inquiry #{$id} (\"{$msg['subject']}\"): " . mb_strimwidth($replyText, 0, 140, '...'),
+                        '/inbox?inquiry=' . $id
                     );
                 } else if (!empty($msg['email'])) {
                     \App\Core\Mailer::sendTemplate('contact_reply', $msg['email'], $msg['name'], [
@@ -4253,18 +4312,41 @@ class AdminController {
             Database::execute("UPDATE entity_reports SET status = 'dismissed', action_taken = 'Dismissed / Rejected by Staff', admin_notes = COALESCE(NULLIF(?, ''), admin_notes), reviewed_by = ?, updated_at = NOW() WHERE id = ?", [
                 $adminNotes, $adminId, $id
             ]);
+            if (!empty($report['reporter_user_id'])) {
+                $ctx = \App\Core\NotificationHelper::resolveEntityContext((string)($report['entity_type'] ?? ''), (int)($report['entity_id'] ?? 0));
+                $noteSnippet = $adminNotes !== '' ? (' Note: ' . mb_strimwidth($adminNotes, 0, 120, '...')) : '';
+                \App\Core\NotificationHelper::dispatch(
+                    (int)$report['reporter_user_id'],
+                    'moderation',
+                    "Report #{$id} Reviewed — {$ctx['type_label']}: " . mb_strimwidth($ctx['title'], 0, 50, '...'),
+                    "Our moderation team reviewed your report on {$ctx['type_label']} \"{$ctx['title']}\" and closed it with no action needed.{$noteSnippet}",
+                    $ctx['url']
+                );
+            }
             AuditLog::log('admin.report_dismissed', 'entity_report', $id, ['notes' => $adminNotes]);
             Session::flash('success', 'Report rejected and dismissed.');
         } elseif ($action === 'approve' || $action === 'actioned') {
-            $act = !empty($actionTaken) ? $actionTaken : 'Approved & Cleared by Staff';
+            $act = !empty($actionTaken) ? $actionTaken : 'Approved & Actioned by Staff';
             Database::execute("UPDATE entity_reports SET status = 'actioned', action_taken = ?, admin_notes = COALESCE(NULLIF(?, ''), admin_notes), reviewed_by = ?, updated_at = NOW() WHERE id = ?", [
                 $act, $adminNotes, $adminId, $id
             ]);
+            if (!empty($report['reporter_user_id'])) {
+                $ctx = \App\Core\NotificationHelper::resolveEntityContext((string)($report['entity_type'] ?? ''), (int)($report['entity_id'] ?? 0));
+                $noteSnippet = $adminNotes !== '' ? (' Staff note: ' . mb_strimwidth($adminNotes, 0, 120, '...')) : '';
+                \App\Core\NotificationHelper::dispatch(
+                    (int)$report['reporter_user_id'],
+                    'moderation',
+                    "Report #{$id} Resolved — {$ctx['type_label']}: " . mb_strimwidth($ctx['title'], 0, 50, '...'),
+                    "Action taken ({$act}) on {$ctx['type_label']} \"{$ctx['title']}\". Thank you for keeping TechScout safe!{$noteSnippet}",
+                    $ctx['url']
+                );
+            }
             AuditLog::log('admin.report_actioned', 'entity_report', $id, ['action_taken' => $act, 'notes' => $adminNotes]);
             Session::flash('success', 'Report approved and resolved.');
         } elseif ($action === 'hide') {
             $type = $report['entity_type'];
             $eId = (int)$report['entity_id'];
+            $ctx = \App\Core\NotificationHelper::resolveEntityContext((string)$type, $eId);
             if ($type === 'comment') {
                 Database::execute("UPDATE comments SET status = 'hidden' WHERE id = ?", [$eId]);
             } else {
@@ -4273,6 +4355,15 @@ class AdminController {
             Database::execute("UPDATE entity_reports SET status = 'actioned', action_taken = 'Entity Hidden from Public Directory 👁️', admin_notes = COALESCE(NULLIF(?, ''), admin_notes), reviewed_by = ?, updated_at = NOW() WHERE id = ?", [
                 $adminNotes, $adminId, $id
             ]);
+            if (!empty($report['reporter_user_id'])) {
+                \App\Core\NotificationHelper::dispatch(
+                    (int)$report['reporter_user_id'],
+                    'moderation',
+                    "Report #{$id} Actioned — {$ctx['type_label']} Hidden",
+                    "Based on your report, {$ctx['type_label']} \"{$ctx['title']}\" has been hidden from public view.",
+                    '/notifications'
+                );
+            }
             AuditLog::log('admin.report_entity_hidden', 'entity_report', $id, ['entity_type' => $type, 'entity_id' => $eId]);
             Session::flash('success', "Target {$type} #{$eId} has been hidden from public discovery.");
         } elseif ($action === 'escalate') {
@@ -4484,15 +4575,26 @@ class AdminController {
             return;
         }
 
+        $ctx = \App\Core\NotificationHelper::resolveEntityContext((string)($report['entity_type'] ?? ''), (int)($report['entity_id'] ?? 0));
+        $notifTitle = "Staff Reply on Report #{$id} ({$ctx['type_label']}: " . mb_strimwidth($ctx['title'], 0, 50, '...') . ")";
+        $notifBody = "Regarding your report on {$ctx['type_label']} \"{$ctx['title']}\": {$message}";
+
         \App\Core\NotificationHelper::dispatch(
             (int)$report['reporter_user_id'],
             'moderation',
-            'Staff Update: Community Report #🗂️' . $id,
-            $message,
-            '/notifications'
+            $notifTitle,
+            $notifBody,
+            $ctx['url']
         );
 
-        Session::flash('success', 'Direct notification delivered to the reporting user.');
+        try {
+            Database::execute(
+                "UPDATE entity_reports SET admin_notes = CONCAT(COALESCE(admin_notes, ''), '\n[Staff Reply: ', ?, ']'), reviewed_by = ?, updated_at = NOW() WHERE id = ?",
+                [$message, Auth::id(), $id]
+            );
+        } catch (\Throwable $e) {}
+
+        Session::flash('success', "Direct notification delivered to reporting user with link to {$ctx['type_label']} \"{$ctx['title']}\".");
         Response::redirect('/admin/moderation');
     }
 
@@ -5099,8 +5201,8 @@ class AdminController {
 
         // Add standard architectural relations for comprehensive diagram
         $inferredRelations = [
-            ['source_table' => 'articles', 'source_col' => 'author_id', 'target_table' => 'users', 'target_col' => 'id'],
-            ['source_table' => 'articles', 'source_col' => 'category_id', 'target_table' => 'categories', 'target_col' => 'id'],
+            ['source_table' => 'contents', 'source_col' => 'author_id', 'target_table' => 'authors', 'target_col' => 'id'],
+            ['source_table' => 'contents', 'source_col' => 'category_id', 'target_table' => 'categories', 'target_col' => 'id'],
             ['source_table' => 'comments', 'source_col' => 'content_id', 'target_table' => 'articles', 'target_col' => 'id'],
             ['source_table' => 'comments', 'source_col' => 'user_id', 'target_table' => 'users', 'target_col' => 'id'],
             ['source_table' => 'prompt_images', 'source_col' => 'prompt_id', 'target_table' => 'prompts', 'target_col' => 'id'],
@@ -5791,17 +5893,32 @@ class AdminController {
     // [TS-DB-05] Apply AI Index Advisor Optimization
     public function applyIndexAdvisor(Request $request): void {
         $sql = trim((string)$request->post('index_sql', ''));
-        if (empty($sql) || !str_starts_with(strtoupper($sql), 'ALTER TABLE')) {
+        if (empty($sql) || !preg_match('/^ALTER\s+TABLE\s+`?([a-zA-Z0-9_]+)`?\s+ADD\s+INDEX\s+`?([a-zA-Z0-9_]+)`?\s*\(`?([a-zA-Z0-9_]+)`?\)\s*;?$/i', $sql, $m)) {
             Session::flash('error', 'Invalid index alteration command.');
             Response::redirect('/admin/db-manager?tab=profiler');
             return;
         }
 
+        $tbl = $m[1];
+        $idxName = $m[2];
+        $col = $m[3];
+
         try {
-            Database::execute($sql);
-            Session::flash('success', "Index optimization successfully applied: `{$sql}`");
+            $pdo = Database::getConnection();
+            $colCheck = $pdo->query("SHOW COLUMNS FROM `{$tbl}` LIKE " . $pdo->quote($col))->fetchAll();
+            if (empty($colCheck)) {
+                Session::flash('error', "Column `{$col}` does not exist on table `{$tbl}` — skipped safely.");
+                Response::redirect('/admin/db-manager?tab=profiler');
+                return;
+            }
+            $pdo->exec("ALTER TABLE `{$tbl}` ADD INDEX `{$idxName}` (`{$col}`)");
+            Session::flash('success', "Index optimization successfully applied: `{$idxName}` on `{$tbl}({$col})`");
         } catch (\Throwable $e) {
-            Session::flash('error', "Failed to apply index: " . $e->getMessage());
+            if (str_contains($e->getMessage(), 'Duplicate key name') || str_contains($e->getMessage(), '1061')) {
+                Session::flash('info', "Index `{$idxName}` already exists on `{$tbl}`.");
+            } else {
+                Session::flash('error', "Failed to apply index: " . $e->getMessage());
+            }
         }
         Response::redirect('/admin/db-manager?tab=profiler');
     }
@@ -8491,7 +8608,13 @@ class AdminController {
                 Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' error log(s) older than 30 days.');
             }
             if ($mode !== 'all') {
-                try { $pdo->exec("OPTIMIZE TABLE system_error_logs"); } catch (\Throwable $optEx) {}
+                try {
+                    $optStmt = $pdo->query("OPTIMIZE TABLE system_error_logs");
+                    if ($optStmt) {
+                        $optStmt->fetchAll();
+                        $optStmt->closeCursor();
+                    }
+                } catch (\Throwable $optEx) {}
             }
         } catch (\Throwable $e) {
             Session::flash('error', 'Purge failed: ' . $e->getMessage());
@@ -10019,8 +10142,22 @@ class AdminController {
         $notes = trim((string)$request->post('admin_notes'));
 
         try {
+            $fb = Database::fetch("SELECT * FROM author_feedbacks WHERE id = ?", [$id]);
             Database::execute("UPDATE author_feedbacks SET status = ?, admin_notes = ? WHERE id = ?", [$status, $notes, $id]);
-            Session::flash('success', 'Feedback status updated.');
+            if ($fb && !empty($fb['author_id'])) {
+                $subj = (string)($fb['subject'] ?? ('Feedback #' . $id));
+                $replyMsg = $notes !== ''
+                    ? "Your feedback \"{$subj}\" is now " . strtoupper($status) . ". Staff reply: " . mb_strimwidth($notes, 0, 140, '...')
+                    : "Your feedback \"{$subj}\" status was updated to " . strtoupper($status) . ".";
+                \App\Core\NotificationHelper::dispatch(
+                    (int)$fb['author_id'],
+                    'editorial_feedback',
+                    'Feedback Update: ' . mb_strimwidth($subj, 0, 60, '...'),
+                    $replyMsg,
+                    '/author/dashboard?tab=feedback&feedback_id=' . $id
+                );
+            }
+            Session::flash('success', 'Feedback status updated and author notified.');
         } catch (\Throwable $e) {
             Session::flash('error', 'Error updating feedback: ' . $e->getMessage());
         }
@@ -10374,7 +10511,13 @@ class AdminController {
                 Session::flash('success', 'Purged ' . number_format((int)$cnt) . ' visitor records older than 90 days.');
             }
             if ($retention !== 'all') {
-                try { $pdo->exec("OPTIMIZE TABLE visitor_logs"); } catch (\Throwable $optEx) {}
+                try {
+                    $optStmt = $pdo->query("OPTIMIZE TABLE visitor_logs");
+                    if ($optStmt) {
+                        $optStmt->fetchAll();
+                        $optStmt->closeCursor();
+                    }
+                } catch (\Throwable $optEx) {}
             }
         } catch (\Throwable $e) {
             Session::flash('error', 'Purge failed: ' . $e->getMessage());
