@@ -161,33 +161,31 @@
         ?>
         <?php if ($isImagePrompt): ?>
           <a href="<?= $itemUrl ?>" class="ts-visual-prompt-card">
-            <div class="ts-vpc-media">
-              <?php if ($hasThumb): ?>
-                <img src="<?= htmlspecialchars($thumbUrl) ?>" alt="<?= htmlspecialchars($item['title']) ?>" loading="lazy" class="ts-vpc-img">
-              <?php else: ?>
-                <div class="ts-vpc-placeholder">
-                  <span style="font-size: 2.4rem;">🎨</span>
-                  <span><?= htmlspecialchars($primaryModel) ?></span>
-                </div>
-              <?php endif; ?>
-              <div class="ts-vpc-media-badges">
-                <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
-                <span class="ts-vpc-ar-pill"><?= !empty($item['category_is_primary']) ? '★ Primary' : 'Secondary' ?></span>
+            <?php if ($hasThumb): ?>
+              <img src="<?= htmlspecialchars($thumbUrl) ?>" alt="<?= htmlspecialchars($item['title']) ?>" loading="lazy" class="ts-vpc-img">
+            <?php else: ?>
+              <div class="ts-vpc-placeholder">
+                <span style="font-size: 2.8rem;">🎨</span>
+                <span><?= htmlspecialchars($primaryModel) ?></span>
               </div>
+            <?php endif; ?>
+            <div class="ts-vpc-media-badges">
+              <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
+              <span class="ts-vpc-ar-pill"><?= !empty($item['category_is_primary']) ? '★ Primary' : 'Secondary' ?></span>
             </div>
-            <div class="ts-vpc-body">
+            <div class="ts-vpc-overlay">
               <div class="ts-vpc-cat-row">
-                <span class="ts-vpc-cat-chip"><?= htmlspecialchars($category['name']) ?></span>
+                <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($category['name']) ?>"><?= htmlspecialchars($category['name']) ?></span>
               </div>
               <h3 class="ts-vpc-title"><?= htmlspecialchars($item['title']) ?></h3>
               <div class="ts-vpc-footer">
                 <span class="ts-vpc-copies">
-                  <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                  <i data-lucide="copy" style="width: 11px; height: 11px;"></i>
                   <span><?= number_format((int)($item['copy_count'] ?? 0)) ?> copies</span>
                 </span>
                 <span class="ts-vpc-cta">
                   <span>Open Prompt</span>
-                  <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                  <i data-lucide="arrow-right" style="width: 11px; height: 11px;"></i>
                 </span>
               </div>
             </div>

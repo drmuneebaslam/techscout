@@ -708,15 +708,10 @@ try {
               $rpPrimaryModel = (is_array($rpModels) && !empty($rpModels[0])) ? (string)$rpModels[0] : ($rpIsImage ? 'AI Image' : 'LLM');
             ?>
             <?php if ($rpIsImage && !empty($rpImg) && $rpImg !== 'https://funwithcoding.free.nf/' && $rpImg !== url('/')): ?>
-              <!-- Unified Dual-Theme Image Prompt Card -->
+              <!-- Sleek Full-Bleed Dual-Theme Image Prompt Card (260px) -->
               <a href="<?= $rpUrl ?>" class="ts-visual-prompt-card">
-                <div class="ts-vpc-media">
-                  <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" loading="lazy" class="ts-vpc-img">
-                  <div class="ts-vpc-media-badges">
-                    <span class="ts-vpc-engine-pill"><?= htmlspecialchars($rpPrimaryModel) ?></span>
-                  </div>
-                </div>
-                <div class="ts-vpc-body">
+                <img src="<?= htmlspecialchars($rpImg) ?>" alt="<?= htmlspecialchars($rp['title']) ?>" loading="lazy" class="ts-vpc-img">
+                <div class="ts-vpc-overlay">
                   <div class="ts-vpc-cat-row">
                     <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?>">
                       <?= htmlspecialchars($rp['category_name'] ?? 'Image Prompt') ?>
@@ -725,12 +720,12 @@ try {
                   <h4 class="ts-vpc-title"><?= htmlspecialchars($rp['title']) ?></h4>
                   <div class="ts-vpc-footer">
                     <span class="ts-vpc-copies">
-                      <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                      <i data-lucide="copy" style="width: 11px; height: 11px;"></i>
                       <span><?= number_format((int)($rp['copy_count'] ?? 0)) ?> copies</span>
                     </span>
                     <span class="ts-vpc-cta">
                       <span>Open</span>
-                      <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                      <i data-lucide="arrow-right" style="width: 11px; height: 11px;"></i>
                     </span>
                   </div>
                 </div>

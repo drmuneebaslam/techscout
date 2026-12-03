@@ -207,7 +207,7 @@
     </form>
   </div>
 
-  <!-- UNIFIED DUAL-THEME VISUAL IMAGE PROMPTS GRID -->
+  <!-- SLEEK DUAL-THEME FULL-BLEED IMAGE PROMPTS GRID -->
   <div class="ts-visual-prompt-grid" id="aiImagePromptsGrid">
     <?php if (!empty($prompts)): ?>
       <?php foreach ($prompts as $p): ?>
@@ -217,44 +217,42 @@
           $primaryModel = (is_array($models) && !empty($models[0])) ? (string)$models[0] : 'Flux.1';
           $singlePromptUrl = url('/prompts/' . $p['slug']);
           $notes = json_decode($p['internal_notes'] ?? '{}', true) ?: [];
-          $aspectRatio = $notes['aspect_ratio'] ?? ($p['aspect_ratio'] ?? '');
+          $aspectRatio = $notes['aspect_ratio'] ?? ($p['aspect_ratio'] ?? '16:9');
         ?>
         <a href="<?= $singlePromptUrl ?>" class="ts-visual-prompt-card">
-          <div class="ts-vpc-media">
-            <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
-              <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
-            <?php else: ?>
-              <div class="ts-vpc-placeholder">
-                <span style="font-size: 2.5rem;">🎨</span>
-                <span><?= htmlspecialchars($primaryModel) ?></span>
-              </div>
-            <?php endif; ?>
-
-            <div class="ts-vpc-media-badges">
-              <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
-              <?php if (!empty($aspectRatio)): ?>
-                <span class="ts-vpc-ar-pill">--ar <?= htmlspecialchars($aspectRatio) ?></span>
-              <?php endif; ?>
+          <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
+            <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
+          <?php else: ?>
+            <div class="ts-vpc-placeholder">
+              <span style="font-size: 3rem;">🎨</span>
+              <span><?= htmlspecialchars($primaryModel) ?></span>
             </div>
+          <?php endif; ?>
+
+          <div class="ts-vpc-media-badges">
+            <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
           </div>
 
-          <div class="ts-vpc-body">
+          <div class="ts-vpc-overlay">
             <div class="ts-vpc-cat-row">
               <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>">
                 <?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>
               </span>
+              <?php if (!empty($aspectRatio)): ?>
+                <span class="ts-vpc-ar-inline">--ar <?= htmlspecialchars($aspectRatio) ?></span>
+              <?php endif; ?>
             </div>
 
             <h3 class="ts-vpc-title"><?= htmlspecialchars($p['title']) ?></h3>
 
             <div class="ts-vpc-footer">
               <span class="ts-vpc-copies">
-                <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                <i data-lucide="copy" style="width: 11px; height: 11px;"></i>
                 <span><?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
               </span>
               <span class="ts-vpc-cta">
                 <span>View Prompt</span>
-                <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                <i data-lucide="arrow-right" style="width: 11px; height: 11px;"></i>
               </span>
             </div>
           </div>

@@ -180,6 +180,38 @@ $activeTheme = (!empty($_GET['theme']) && $_GET['theme'] === 'dark')
     $cssV = time(); 
   ?>
   <link rel="stylesheet" href="<?= url('/assets/css/style.css?v=' . $cssV) ?>">
+  <style id="ts-dual-theme-prompt-cards">
+    /* Guaranteed Dual-Theme Sleek Full-Bleed Prompt Card Styles (immune to stale CSS cache) */
+    .ts-visual-prompt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem; }
+    .ts-visual-prompt-grid--related { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 1.15rem; }
+    .ts-visual-prompt-card { display: block; position: relative; height: 350px; border-radius: 14px; overflow: hidden; text-decoration: none !important; cursor: pointer; background: #070a12; border: 1px solid rgba(148,163,184,0.18); box-shadow: 0 6px 22px rgba(2,6,23,0.32); transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; }
+    .ts-visual-prompt-grid--related .ts-visual-prompt-card { height: 260px; border-radius: 12px; }
+    .ts-visual-prompt-card:hover { transform: translateY(-4px); border-color: rgba(236,72,153,0.5); box-shadow: 0 14px 32px rgba(2,6,23,0.5); }
+    .ts-vpc-img { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; transition: transform 0.4s ease; }
+    .ts-visual-prompt-card:hover .ts-vpc-img { transform: scale(1.06); }
+    .ts-vpc-placeholder { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.45rem; background: linear-gradient(135deg, rgba(236,72,153,0.16), rgba(99,102,241,0.16)); color: #ec4899; font-size: 0.82rem; font-weight: 700; }
+    .ts-vpc-media-badges { position: absolute; top: 0.75rem; left: 0.75rem; right: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; pointer-events: none; z-index: 2; }
+    .ts-vpc-engine-pill { display: inline-flex; align-items: center; padding: 0.22rem 0.62rem; border-radius: 9999px; font-size: 0.7rem; font-weight: 800; background: rgba(236,72,153,0.88) !important; color: #ffffff !important; border: 1px solid rgba(255,255,255,0.2) !important; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 2px 10px rgba(0,0,0,0.35); max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ts-vpc-ar-pill { display: inline-flex; align-items: center; padding: 0.18rem 0.5rem; border-radius: 9999px; font-family: var(--ts-font-mono); font-size: 0.65rem; font-weight: 700; background: rgba(9,13,24,0.72) !important; color: #f8fafc !important; border: 1px solid rgba(255,255,255,0.18) !important; backdrop-filter: blur(8px); white-space: nowrap; }
+    .ts-vpc-overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.5rem 1rem 0.85rem 1rem; z-index: 2; pointer-events: none; background: linear-gradient(to top, rgba(5,7,11,0.95) 0%, rgba(5,7,11,0.76) 62%, transparent 100%); transition: background 0.25s ease; }
+    .ts-visual-prompt-grid--related .ts-vpc-overlay { padding: 1.35rem 0.85rem 0.75rem 0.85rem; }
+    .ts-vpc-cat-row { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.35rem; min-width: 0; }
+    .ts-vpc-cat-chip { display: inline-block; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.14rem 0.52rem; border-radius: 9999px; background: rgba(56,189,248,0.2); color: #38bdf8; border: 1px solid rgba(56,189,248,0.3); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ts-vpc-ar-inline { font-size: 0.67rem; color: #cbd5e1; font-family: var(--ts-font-mono); white-space: nowrap; flex-shrink: 0; }
+    .ts-vpc-title { margin: 0 0 0.35rem 0; font-family: 'Outfit', var(--ts-font-sans, sans-serif); font-size: 0.94rem; font-weight: 700; line-height: 1.32; color: #ffffff; text-shadow: 0 1px 4px rgba(0,0,0,0.65); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ts-visual-prompt-grid--related .ts-vpc-title { font-size: 0.86rem; }
+    .ts-vpc-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.72rem; }
+    .ts-vpc-copies { display: inline-flex; align-items: center; gap: 0.28rem; color: #cbd5e1; font-weight: 600; }
+    .ts-vpc-cta { display: inline-flex; align-items: center; gap: 0.2rem; color: #38bdf8; font-weight: 700; }
+    html[data-theme="light"] .ts-visual-prompt-card, html.theme-light .ts-visual-prompt-card, body[data-theme="light"] .ts-visual-prompt-card, body.theme-light .ts-visual-prompt-card { background: #f1f5f9 !important; border: 1px solid rgba(15,23,42,0.1) !important; box-shadow: 0 6px 22px rgba(15,23,42,0.08) !important; }
+    html[data-theme="light"] .ts-visual-prompt-card:hover, html.theme-light .ts-visual-prompt-card:hover, body[data-theme="light"] .ts-visual-prompt-card:hover, body.theme-light .ts-visual-prompt-card:hover { border-color: rgba(219,39,119,0.45) !important; box-shadow: 0 16px 34px rgba(15,23,42,0.14) !important; }
+    html[data-theme="light"] .ts-vpc-overlay, html.theme-light .ts-vpc-overlay, body[data-theme="light"] .ts-vpc-overlay, body.theme-light .ts-vpc-overlay { background: linear-gradient(to top, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.91) 58%, rgba(255,255,255,0.45) 84%, transparent 100%) !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    html[data-theme="light"] .ts-vpc-cat-chip, html.theme-light .ts-vpc-cat-chip, body[data-theme="light"] .ts-vpc-cat-chip, body.theme-light .ts-vpc-cat-chip { background: rgba(219,39,119,0.12) !important; color: #be185d !important; border: 1px solid rgba(219,39,119,0.28) !important; }
+    html[data-theme="light"] .ts-vpc-ar-inline, html.theme-light .ts-vpc-ar-inline, body[data-theme="light"] .ts-vpc-ar-inline, body.theme-light .ts-vpc-ar-inline { color: #475569 !important; font-weight: 600; }
+    html[data-theme="light"] .ts-vpc-title, html.theme-light .ts-vpc-title, body[data-theme="light"] .ts-vpc-title, body.theme-light .ts-vpc-title { color: #0f172a !important; text-shadow: none !important; }
+    html[data-theme="light"] .ts-vpc-copies, html.theme-light .ts-vpc-copies, body[data-theme="light"] .ts-vpc-copies, body.theme-light .ts-vpc-copies { color: #475569 !important; }
+    html[data-theme="light"] .ts-vpc-cta, html.theme-light .ts-vpc-cta, body[data-theme="light"] .ts-vpc-cta, body.theme-light .ts-vpc-cta { color: #4f46e5 !important; }
+  </style>
   
   <!-- Local High-Performance Deferred Scripts & Styles -->
   <script src="<?= url('/assets/js/lucide.min.js') ?>" defer onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.js';"></script>

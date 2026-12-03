@@ -317,23 +317,22 @@
         ?>
 
         <?php if ($isImagePrompt): ?>
-          <!-- UNIFIED DUAL-THEME IMAGE PROMPT CARD -->
+          <!-- SLEEK DUAL-THEME FULL-BLEED IMAGE PROMPT CARD -->
           <a href="<?= $singlePromptUrl ?>" class="ts-visual-prompt-card">
-            <div class="ts-vpc-media">
-              <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
-                <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
-              <?php else: ?>
-                <div class="ts-vpc-placeholder">
-                  <span style="font-size: 2.5rem;">🎨</span>
-                  <span><?= htmlspecialchars($primaryModel) ?></span>
-                </div>
-              <?php endif; ?>
-              <div class="ts-vpc-media-badges">
-                <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
+            <?php if (!empty($imageUrl) && $imageUrl !== 'https://funwithcoding.free.nf/' && $imageUrl !== url('/')): ?>
+              <img src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($p['title']) ?>" loading="lazy" class="ts-vpc-img">
+            <?php else: ?>
+              <div class="ts-vpc-placeholder">
+                <span style="font-size: 3rem;">🎨</span>
+                <span><?= htmlspecialchars($primaryModel) ?></span>
               </div>
+            <?php endif; ?>
+
+            <div class="ts-vpc-media-badges">
+              <span class="ts-vpc-engine-pill"><?= htmlspecialchars($primaryModel) ?></span>
             </div>
 
-            <div class="ts-vpc-body">
+            <div class="ts-vpc-overlay">
               <div class="ts-vpc-cat-row">
                 <span class="ts-vpc-cat-chip" title="<?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>">
                   <?= htmlspecialchars($p['category_name'] ?? 'Image Prompt') ?>
@@ -342,12 +341,12 @@
               <h3 class="ts-vpc-title"><?= htmlspecialchars($p['title']) ?></h3>
               <div class="ts-vpc-footer">
                 <span class="ts-vpc-copies">
-                  <i data-lucide="copy" style="width: 12px; height: 12px;"></i>
+                  <i data-lucide="copy" style="width: 11px; height: 11px;"></i>
                   <span><?= number_format((int)($p['copy_count'] ?? 0)) ?> copies</span>
                 </span>
                 <span class="ts-vpc-cta">
                   <span>View Prompt</span>
-                  <i data-lucide="arrow-right" style="width: 12px; height: 12px;"></i>
+                  <i data-lucide="arrow-right" style="width: 11px; height: 11px;"></i>
                 </span>
               </div>
             </div>
